@@ -154,7 +154,9 @@ it('404 for other paths and 405 for other methods', async () => {
   const wrong = await call(`/api/devices/${ID}`);
   expect(wrong.status).toBe(405);
   expect(wrong.headers.get('allow')).toBe('PUT, DELETE');
-  expect((await call(`/api/devices/${ID}/test`)).status).toBe(405);
+  const wrongTest = await call(`/api/devices/${ID}/test`);
+  expect(wrongTest.status).toBe(405);
+  expect(wrongTest.headers.get('allow')).toBe('POST');
   expect(logs).toEqual([]);
 });
 

@@ -37,6 +37,10 @@ describe('subscriptions', () => {
       'https://127.0.0.1*.fcm.googleapis.com/x',
       'https://169.254.169.254$.notify.windows.com/x',
       'https://evil.example&.push.apple.com/x',
+      'https://127.0.0.1%2e.fcm.googleapis.com/x',
+      'https://169.254.169.254%2e.notify.windows.com/x',
+      'https:\\\\fcm.googleapis.com/x',
+      'https://fcm.googleapis.com\\@127.0.0.1/x',
       'not a url',
       `https://fcm.googleapis.com/${'x'.repeat(LIMITS.maxEndpoint)}`,
     ]) {

@@ -31,6 +31,8 @@ const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 export const isDeviceId = (id) => typeof id === 'string' && DEVICE_ID.test(id);
 
 const HOSTNAME = /^[a-z0-9.-]+$/;
+// The raw string must start with a plain host too: WHATWG URL decodes %2e and friends, which web-push's url.parse does not.
+const PLAIN_ENDPOINT = /^https:\/\/[a-z0-9.-]+\//i;
 const RESERVED_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // The URL parser accepts characters like * ! $ & in host names, which web-push's older parser reads differently: only plain names pass.
@@ -45,6 +47,7 @@ export function validateSubscription(v) {
   if (typeof endpoint !== 'string' || endpoint.length > LIMITS.maxEndpoint) {
     throw new ValidationError('subscription.endpoint is not valid');
   }
+  if (!PLAIN_ENDPOINT.test(endpoint)) throw new ValidationError('subscription.endpoint is not a known push service');
   let url;
   try {
     url = new URL(endpoint);

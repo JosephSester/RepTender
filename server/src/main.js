@@ -37,7 +37,11 @@ const handler = createApp({ store, send, publicKey, allowedOrigins, log });
 const server = http.createServer((req, res) => {
   handler(req, res).catch((err) => {
     log(`request failed: ${err?.message ?? err}`);
-    if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    res.writeHead(500, { 'Content-Type': 'application/json' });
     res.end('{"error":"server error"}');
   });
 });
