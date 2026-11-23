@@ -60,6 +60,13 @@ describe('subscriptions', () => {
     expect((await currentPushSubscription())?.endpoint).toBe(TEST_ENDPOINT);
   });
 
+  it('gives up when the push service never answers', async () => {
+    const push = mockPush();
+    push.pushManager.subscribe.mockImplementation(() => new Promise(() => {}));
+    const reg = (await pushRegistration())!;
+    await expect(subscribePush(reg, TEST_VAPID_KEY, 20)).rejects.toThrow('timed out');
+  });
+
   it('replaces a subscription made with another server key', async () => {
     const push = mockPush({ subscribed: true });
     const old = push.state.subscription!;

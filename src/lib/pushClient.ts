@@ -66,13 +66,24 @@ function sameBytes(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
   return view.every((x, i) => x === b[i]);
 }
 
-/** Subscribes with the server's key, reusing a subscription made with the same key (a new server key replaces it). */
-export async function subscribePush(reg: ServiceWorkerRegistration, vapidKey: string): Promise<PushSubscription> {
+/**
+ * Subscribes with the server's key, reusing a subscription made with the same key (a new server key replaces it).
+ * The browser's push service can leave subscribe() unanswered (seen with desktop Chrome): it fails after `waitMs`.
+ */
+export async function subscribePush(reg: ServiceWorkerRegistration, vapidKey: string, waitMs = 60_000): Promise<PushSubscription> {
   const key = urlBase64ToBytes(vapidKey);
   const existing = await reg.pushManager.getSubscription();
   if (existing && sameBytes(existing.options.applicationServerKey, key)) return existing;
   if (existing) await existing.unsubscribe();
-  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('push subscribe timed out')), waitMs);
+  });
+  try {
+    return await Promise.race([reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** 128 random bits as 32 hex digits: this phone's id (and secret) on the push server. */
