@@ -173,4 +173,8 @@ export interface Settings {
   weightUnit: WeightUnit;
   lengthUnit: LengthUnit;
   lastBackupAt?: string;
+  /** This phone's id on the push server: 32 hex digits, made on the first "Turn on notifications". Never in a backup. */
+  pushDeviceId?: string;
+  /** Notifications are turned on for this phone. Never in a backup. */
+  pushEnabled?: boolean;
 }

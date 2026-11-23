@@ -3,7 +3,7 @@ import type { Pet, Photo } from '../domain/types';
 import { dateKey } from '../domain/dates';
 import { blobToDataUrl, dataUrlToBlob, IMPORTABLE_IMAGE_TYPE } from '../lib/base64';
 import { db, DEFAULT_SETTINGS, SCHEMA_VERSION } from './db';
-import { updateSettings } from './settings';
+import { deviceSettings, updateSettings, withoutDeviceSettings } from './settings';
 import { BackupError, TABLE_NAMES, validateTables, type BackupTables, type TableName } from './backupSchema';
 
 export const BACKUP_APP = 'RepTender';
@@ -109,7 +109,12 @@ export async function buildBackup(now: Date = new Date()): Promise<BackupResult>
   const kept = skippedPhotos > 0 ? pruneOrphans({ ...tables, photos: readable }) : tables;
   const photos = readable.map((p) => encoded.get(p.id)!);
   return {
-    backup: { app: BACKUP_APP, schemaVersion: SCHEMA_VERSION, exportedAt: now.toISOString(), tables: { ...kept, photos } },
+    backup: {
+      app: BACKUP_APP,
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: now.toISOString(),
+      tables: { ...kept, settings: kept.settings.map(withoutDeviceSettings), photos },
+    },
     skippedPhotos,
   };
 }
@@ -183,15 +188,26 @@ export function summaryText(s: BackupSummary): string {
   return [count(s.pets, 'pet', 'pets'), count(s.entries, 'entry', 'entries'), count(s.photos, 'photo', 'photos')].join(', ');
 }
 
-/** Spec §9: replace all data in one transaction. Any failure leaves the current data as it was. */
+/**
+ * Spec §9: replace all data in one transaction. Any failure leaves the current data as it was.
+ * This phone's push settings stay as they were; any in the file are ignored.
+ */
 export async function restoreBackup(b: ParsedBackup): Promise<void> {
   await db.transaction('rw', db.tables, async () => {
+    const device = deviceSettings(await db.settings.get('settings'));
     for (const table of db.tables) await table.clear();
     for (const name of TABLE_NAMES) {
       if (name === 'settings') continue;
       const rows = b.tables[name];
       if (rows.length > 0) await db.table(name).bulkAdd(rows);
     }
-    await db.settings.put({ ...DEFAULT_SETTINGS, ...b.tables.settings[0], id: 'settings', lastBackupAt: b.exportedAt });
+    const restored = b.tables.settings[0];
+    await db.settings.put({
+      ...DEFAULT_SETTINGS,
+      ...(restored ? withoutDeviceSettings(restored) : {}),
+      ...device,
+      id: 'settings',
+      lastBackupAt: b.exportedAt,
+    });
   });
 }
