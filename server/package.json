@@ -1,0 +1,16 @@
+{
+  "name": "reptender-push",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sends RepTender reminders as Web Push notifications.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.js"
+  },
+  "dependencies": {
+    "web-push": "3.6.7"
+  }
+}

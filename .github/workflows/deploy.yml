@@ -24,6 +24,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The push service (server/): checks its lockfile installs the way the server runs it.
+      - run: npm ci --prefix server --omit=dev
       - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5

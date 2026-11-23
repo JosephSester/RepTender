@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "npm run test:app && npm run test:server",
+    "test:app": "vitest run",
+    "test:server": "vitest run --root server",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
