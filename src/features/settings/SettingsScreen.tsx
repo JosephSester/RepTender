@@ -12,6 +12,7 @@ import { loadSampleData } from '../../dev/sampleData';
 import { ExportBackupButton } from '../backup/ExportBackupButton';
 import { ImportBackup } from '../backup/ImportBackup';
 import { useStorageWarning } from '../backup/useStorageWarning';
+import { NotificationsCard } from '../push/NotificationsCard';
 import { RemindersButton } from '../reminders/RemindersButton';
 import { useScheduleSources } from '../schedule/scheduleSources';
 import { UnitsCard } from './UnitsCard';
@@ -62,6 +63,8 @@ export default function SettingsScreen() {
       </Card>
 
       <UnitsCard settings={settings} />
+
+      <NotificationsCard settings={settings} />
 
       <div className="label">Reminders &amp; data</div>
       <Card role="group" aria-label="Reminders & data">
