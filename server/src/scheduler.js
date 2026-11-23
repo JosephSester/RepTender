@@ -57,11 +57,15 @@ export function createScheduler({ store, send, now = Date.now, log = () => {} })
             changed = true;
             continue;
           }
+          const sentTo = device.subscription.endpoint;
           const result = await send(device.subscription, notificationFor(r));
           if (result === 'gone') {
-            store.remove(id);
-            changed = true;
-            log(`device ${shortId(id)} unsubscribed, removed`);
+            // A re-PUT during the send may have replaced the subscription: only forget the one that failed.
+            if (store.get(id)?.subscription.endpoint === sentTo) {
+              store.remove(id);
+              changed = true;
+              log(`device ${shortId(id)} unsubscribed, removed`);
+            }
             break;
           }
           if (result === 'retry') continue;

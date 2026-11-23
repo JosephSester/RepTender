@@ -92,6 +92,16 @@ describe('tick', () => {
     expect(reopened.get(A)).toBeUndefined();
   });
 
+  it('keeps a device whose subscription was replaced while the send was failing', async () => {
+    upsertDevice(store, A, { subscription: sub('old'), reminders: [reminder('r1', T0)] }, clock);
+    const replacing = async () => {
+      upsertDevice(store, A, { subscription: sub('new'), reminders: [reminder('r1', T0)] }, clock);
+      return 'gone';
+    };
+    await createScheduler({ store, send: replacing, now: () => clock }).tick();
+    expect(store.get(A).subscription).toEqual(sub('new'));
+  });
+
   it('retries a temporary failure next tick, and gives up on a refused message', async () => {
     upsertDevice(store, A, { subscription: sub('a'), reminders: [reminder('r1', T0), reminder('r2', T0)] }, clock);
     results = ['retry', 'failed'];

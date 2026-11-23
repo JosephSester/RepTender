@@ -12,9 +12,10 @@ export const TEST_NOTIFICATION = Object.freeze({
 });
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, headers = {}) {
     super(message);
     this.status = status;
+    this.headers = headers;
   }
 }
 
@@ -77,7 +78,12 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
 
     try {
       if (origin !== undefined && !allowed) throw new HttpError(403, 'origin not allowed');
-      const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+      let pathname;
+      try {
+        ({ pathname } = new URL(req.url ?? '/', 'http://localhost'));
+      } catch {
+        throw new HttpError(400, 'bad request target');
+      }
 
       if (req.method === 'OPTIONS') {
         reply(204, undefined, {
@@ -102,13 +108,16 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
       if (!isDeviceId(id)) throw new HttpError(400, 'device id is not valid');
 
       if (test) {
-        if (req.method !== 'POST') throw new HttpError(405, 'use POST');
+        if (req.method !== 'POST') throw new HttpError(405, 'use POST', { Allow: 'POST' });
         const device = store.get(id);
         if (!device) throw new HttpError(404, 'unknown device');
         const result = await send(device.subscription, TEST_NOTIFICATION);
         if (result === 'gone') {
-          store.remove(id);
-          await store.save();
+          // A re-PUT during the send may have replaced the subscription: only forget the one that failed.
+          if (store.get(id)?.subscription.endpoint === device.subscription.endpoint) {
+            store.remove(id);
+            await store.save();
+          }
           throw new HttpError(410, 'this phone is no longer subscribed');
         }
         if (result !== 'ok') throw new HttpError(502, 'the push service did not take the message');
@@ -129,12 +138,12 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
         reply(204);
         return;
       }
-      throw new HttpError(405, 'use PUT or DELETE');
+      throw new HttpError(405, 'use PUT or DELETE', { Allow: 'PUT, DELETE' });
     } catch (err) {
       if (err instanceof ValidationError) {
         reply(400, { error: err.message });
       } else if (err instanceof HttpError) {
-        reply(err.status, { error: err.message }, err.status === 413 ? { Connection: 'close' } : {});
+        reply(err.status, { error: err.message }, { ...err.headers, ...(err.status === 413 ? { Connection: 'close' } : {}) });
       } else {
         log(`request failed: ${err?.message ?? err}`);
         reply(500, { error: 'server error' });

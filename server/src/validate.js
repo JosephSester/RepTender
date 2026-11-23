@@ -30,7 +30,11 @@ const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
 /** A device id is 128 random bits from the phone, as 32 lowercase hex digits. It is also the device's secret. */
 export const isDeviceId = (id) => typeof id === 'string' && DEVICE_ID.test(id);
 
-const isPushHost = (host) => PUSH_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+const HOSTNAME = /^[a-z0-9.-]+$/;
+const RESERVED_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+
+// The URL parser accepts characters like * ! $ & in host names, which web-push's older parser reads differently: only plain names pass.
+const isPushHost = (host) => HOSTNAME.test(host) && PUSH_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 
 const isKey = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && BASE64URL.test(v);
 
@@ -60,7 +64,7 @@ function validateReminder(v, i) {
   const where = `reminders[${i}]`;
   if (!isObject(v)) throw new ValidationError(`${where} is not an object`);
   const { id, at, title, body = '', url = '#/' } = v;
-  if (typeof id !== 'string' || id.length === 0 || id.length > LIMITS.maxReminderId || !REMINDER_ID.test(id)) {
+  if (typeof id !== 'string' || id.length === 0 || id.length > LIMITS.maxReminderId || !REMINDER_ID.test(id) || RESERVED_IDS.has(id)) {
     throw new ValidationError(`${where}.id is not valid`);
   }
   const ms = typeof at === 'string' && at.length <= 40 ? Date.parse(at) : Number.NaN;

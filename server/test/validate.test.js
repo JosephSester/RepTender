@@ -34,6 +34,9 @@ describe('subscriptions', () => {
       'https://fcm.googleapis.com:8443/x',
       'https://user:pw@fcm.googleapis.com/x',
       'https://127.0.0.1/x',
+      'https://127.0.0.1*.fcm.googleapis.com/x',
+      'https://169.254.169.254$.notify.windows.com/x',
+      'https://evil.example&.push.apple.com/x',
       'not a url',
       `https://fcm.googleapis.com/${'x'.repeat(LIMITS.maxEndpoint)}`,
     ]) {
@@ -71,6 +74,7 @@ describe('reminders', () => {
     expect(() => validateReminders([reminder({ body: 'x'.repeat(LIMITS.maxBody + 1) })])).toThrow('reminders[0].body');
     expect(() => validateReminders([reminder({ url: 'https://evil.example/' })])).toThrow('reminders[0].url');
     expect(() => validateReminders([reminder({ url: '#/pets/<script>' })])).toThrow('reminders[0].url');
+    for (const id of ['__proto__', 'constructor', 'prototype']) expect(() => validateReminders([reminder({ id })]), id).toThrow('reminders[0].id');
     expect(() => validateReminders([reminder(), reminder()])).toThrow('unique');
     const many = Array.from({ length: LIMITS.maxReminders + 1 }, (_, i) => reminder({ id: `r${i}` }));
     expect(() => validateReminders(many)).toThrow(`at most ${LIMITS.maxReminders}`);

@@ -20,6 +20,7 @@ let base;
 let sent;
 let sendResult;
 let logs;
+let duringSend;
 
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'reptender-push-'));
@@ -27,8 +28,10 @@ beforeEach(async () => {
   sent = [];
   sendResult = 'ok';
   logs = [];
+  duringSend = undefined;
   const send = async (sub, payload) => {
     sent.push({ sub, payload });
+    await duringSend?.();
     return sendResult;
   };
   const handler = createApp({ store, send, publicKey: 'PUBLIC-KEY', allowedOrigins: [APP, 'http://localhost:5173'], now: () => NOW, log: (l) => logs.push(l) });
@@ -148,7 +151,31 @@ describe('POST /api/devices/:id/test', () => {
 it('404 for other paths and 405 for other methods', async () => {
   expect((await call('/')).status).toBe(404);
   expect((await call('/api/devices')).status).toBe(404);
-  expect((await call(`/api/devices/${ID}`)).status).toBe(405);
+  const wrong = await call(`/api/devices/${ID}`);
+  expect(wrong.status).toBe(405);
+  expect(wrong.headers.get('allow')).toBe('PUT, DELETE');
   expect((await call(`/api/devices/${ID}/test`)).status).toBe(405);
   expect(logs).toEqual([]);
+});
+
+it('400 for a malformed request target, without logging an error', async () => {
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: server.address().port, method: 'GET', path: 'http://[' }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on('error', reject);
+    req.end();
+  });
+  expect(status).toBe(400);
+  expect(logs).toEqual([]);
+});
+
+it('keeps a device that was re-subscribed while its test send failed with 410', async () => {
+  await put({ subscription, reminders: [] });
+  const other = { ...subscription, endpoint: 'https://web.push.apple.com/Other' };
+  sendResult = 'gone';
+  duringSend = () => put({ subscription: other, reminders: [] });
+  expect((await call(`/api/devices/${ID}/test`, { method: 'POST' })).status).toBe(410);
+  expect(store.get(ID)?.subscription.endpoint).toBe(other.endpoint);
 });

@@ -33,7 +33,14 @@ const allowedOrigins = (env.ALLOWED_ORIGINS || 'https://josephsester.github.io,h
 const store = await openStore(path.join(dataDir, 'state.json'), log);
 const send = createSender(webpush, { publicKey, privateKey, subject });
 const scheduler = createScheduler({ store, send, log });
-const server = http.createServer(createApp({ store, send, publicKey, allowedOrigins, log }));
+const handler = createApp({ store, send, publicKey, allowedOrigins, log });
+const server = http.createServer((req, res) => {
+  handler(req, res).catch((err) => {
+    log(`request failed: ${err?.message ?? err}`);
+    if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end('{"error":"server error"}');
+  });
+});
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
 
@@ -49,5 +56,7 @@ function stop() {
   server.close();
   store.save().finally(() => process.exit(0));
 }
+// A stray rejection is logged, never fatal: the service keeps sending reminders.
+process.on('unhandledRejection', (err) => log(`unhandled rejection: ${err?.message ?? err}`));
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
