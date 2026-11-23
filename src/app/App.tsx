@@ -16,6 +16,8 @@ import NotesScreen from '../features/notes/NotesScreen';
 import ScheduleScreen from '../features/schedule/ScheduleScreen';
 import AddScreen from '../features/add/AddScreen';
 import AppBadge from '../features/schedule/AppBadge';
+import PushSync from '../features/push/PushSync';
+import NotificationOpen from '../features/push/NotificationOpen';
 import CrashTest from './CrashTest';
 
 export function AppRoutes() {
@@ -48,6 +50,8 @@ export default function App() {
     <HashRouter>
       <ThemeSync />
       <AppBadge />
+      <PushSync />
+      <NotificationOpen />
       <AppRoutes />
     </HashRouter>
   );
