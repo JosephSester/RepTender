@@ -18,8 +18,16 @@ export function NotificationsCard({ settings }: { settings: Settings }) {
   const [checks, setChecks] = useState(0);
   const [pending, setPending] = useState<Action>();
   const busy = useRef(false);
+  const mounted = useRef(true);
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (support !== 'supported') return;
@@ -40,10 +48,11 @@ export function NotificationsCard({ settings }: { settings: Settings }) {
     setNote(undefined);
     // work() starts inside the tap (iOS permission prompt), before any await here.
     work()
-      .then(() => setNote(done))
-      .catch((err: unknown) => setError(pushErrorText(err)))
+      .then(() => mounted.current && setNote(done))
+      .catch((err: unknown) => mounted.current && setError(pushErrorText(err)))
       .finally(() => {
         busy.current = false;
+        if (!mounted.current) return;
         setPending(undefined);
         setChecks((n) => n + 1);
       });

@@ -37,9 +37,14 @@ export async function turnOnPush(): Promise<void> {
   } catch {
     throw new PushError("This phone couldn't set up notifications. Please try again.");
   }
-  const deviceId = (await getSettings()).pushDeviceId ?? newDeviceId();
+  let deviceId = (await getSettings()).pushDeviceId;
+  if (!deviceId) {
+    // Kept before the server call: a PUT that timed out may still have registered this id, and a retry must reuse it.
+    deviceId = newDeviceId();
+    await updateSettings({ pushDeviceId: deviceId });
+  }
   await putDevice(deviceId, { subscription: subscription.toJSON(), reminders: [], tz: timeZone() });
-  await updateSettings({ pushDeviceId: deviceId, pushEnabled: true });
+  await updateSettings({ pushEnabled: true });
 }
 
 /**

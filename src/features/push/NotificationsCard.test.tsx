@@ -76,6 +76,25 @@ describe('turning on', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Turn on notifications' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Notifications are on.');
     expect(server.calls[1].path).toBe(`/api/devices/${DEVICE}`);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Turn off notifications' })).toBeEnabled());
+  });
+
+  it('keeps a new device id even when registering fails, and reuses it on the next try', async () => {
+    mockPush();
+    const failing = mockPushServer({ PUT: 503 });
+    render(<Harness />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on notifications' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('(503)');
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Turn on notifications' })).toBeEnabled());
+    const saved = await getSettings();
+    expect(saved.pushDeviceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(saved.pushEnabled).toBeUndefined();
+    expect(failing.calls[1].path).toBe(`/api/devices/${saved.pushDeviceId}`);
+    const server = mockPushServer();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on notifications' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Notifications are on.');
+    expect(server.calls[1].path).toBe(`/api/devices/${saved.pushDeviceId}`);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Turn off notifications' })).toBeEnabled());
   });
 
   it('shows how to unblock when permission is denied, and changes nothing', async () => {
@@ -109,6 +128,7 @@ describe('turning on', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Notifications are on.');
     expect(push.requestPermission).toHaveBeenCalledTimes(1);
     expect(push.pushManager.subscribe).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Turn off notifications' })).toBeEnabled());
   });
 
   it('shows the blocked help before the tap when notifications are blocked', async () => {
@@ -162,6 +182,7 @@ describe('when on', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Turn off notifications' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Notifications are off for this phone.');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Turn on notifications' })).toBeEnabled());
   });
 
   it('shows Off when the phone lost its subscription (blocked in the phone settings)', async () => {
