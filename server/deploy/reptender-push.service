@@ -1,0 +1,44 @@
+[Unit]
+Description=RepTender push reminders (Web Push)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=reptender-push
+Group=reptender-push
+WorkingDirectory=/opt/reptender-push
+EnvironmentFile=/etc/reptender-push.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=DATA_DIR=/var/lib/reptender-push
+ExecStart=/usr/bin/node src/main.js
+Restart=always
+RestartSec=5
+UMask=0077
+MemoryMax=256M
+
+# Hardening: read-only system, no home dirs, only its data folder is writable.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/reptender-push
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

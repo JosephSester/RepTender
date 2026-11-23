@@ -1,0 +1,53 @@
+// RepTender push service: `node src/main.js`. Settings come from the environment (systemd: /etc/reptender-push.env).
+import http from 'node:http';
+import path from 'node:path';
+import webpush from 'web-push';
+import { openStore } from './store.js';
+import { createScheduler, TICK_MS } from './scheduler.js';
+import { createSender } from './push.js';
+import { createApp } from './app.js';
+
+const env = process.env;
+const log = (line) => console.log(line);
+
+function required(name) {
+  const value = env[name];
+  if (!value) {
+    console.error(`${name} is not set (see /etc/reptender-push.env)`);
+    process.exit(1);
+  }
+  return value;
+}
+
+const publicKey = required('VAPID_PUBLIC_KEY');
+const privateKey = required('VAPID_PRIVATE_KEY');
+const subject = env.VAPID_SUBJECT || 'https://josephsester.github.io/RepTender/';
+const host = env.HOST || '127.0.0.1';
+const port = Number(env.PORT || 8787);
+const dataDir = env.DATA_DIR || path.resolve('data');
+const allowedOrigins = (env.ALLOWED_ORIGINS || 'https://josephsester.github.io,http://localhost:5173,http://localhost:4173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const store = await openStore(path.join(dataDir, 'state.json'), log);
+const send = createSender(webpush, { publicKey, privateKey, subject });
+const scheduler = createScheduler({ store, send, log });
+const server = http.createServer(createApp({ store, send, publicKey, allowedOrigins, log }));
+server.requestTimeout = 15_000;
+server.headersTimeout = 10_000;
+
+const tick = () => scheduler.tick().catch((err) => log(`tick failed: ${err?.message ?? err}`));
+const timer = setInterval(tick, TICK_MS);
+server.listen(port, host, () => {
+  log(`reptender-push listening on http://${host}:${port} (${store.size()} devices)`);
+  void tick();
+});
+
+function stop() {
+  clearInterval(timer);
+  server.close();
+  store.save().finally(() => process.exit(0));
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
