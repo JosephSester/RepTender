@@ -90,6 +90,31 @@ it('tries again when the phone goes back online after a failed send', async () =
   await vi.waitFor(() => expect(ok.calls).toHaveLength(1));
 });
 
+it('tries a failed send again a little later while the app stays open', async () => {
+  await updateSettings({ pushDeviceId: DEVICE, pushEnabled: true });
+  mockPush({ permission: 'granted', subscribed: true });
+  const failing = mockPushServer({ PUT: 503 });
+  render(<PushSync now={now} delayMs={0} retryMs={150} />);
+  await vi.waitFor(() => expect(failing.calls.length).toBeGreaterThanOrEqual(1));
+  const ok = mockPushServer();
+  await vi.waitFor(() => expect(ok.calls).toHaveLength(1), { timeout: 3000 });
+  await pause(400);
+  expect(ok.calls).toHaveLength(1); // sent: no more retries
+});
+
+it('waits for the delay after a burst of changes and sends once', async () => {
+  const server = await turnedOn();
+  render(<PushSync now={now} delayMs={80} />);
+  await vi.waitFor(() => expect(server.calls).toHaveLength(1));
+  await logFeeding({ petId: noodleId, at: iso(22, 10), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate' });
+  await logFeeding({ petId: noodleId, at: iso(22, 11), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate' });
+  await pause(30);
+  expect(server.calls).toHaveLength(1);
+  await vi.waitFor(() => expect(server.calls).toHaveLength(2));
+  await pause(150);
+  expect(server.calls).toHaveLength(2);
+});
+
 it('does nothing while notifications are off or the subscription is gone', async () => {
   await updateSettings({ pushDeviceId: DEVICE, pushEnabled: false });
   mockPush({ permission: 'granted', subscribed: true });

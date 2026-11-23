@@ -11,18 +11,23 @@ import { useVetSources } from './pushSources';
 /** Changes are sent this long after the last one, so a burst of edits makes one request. */
 export const SYNC_DELAY_MS = 2000;
 
-/** Sends this phone's subscription and reminder list; skips the request when it matches the last one sent. */
-async function sync(deviceId: string, list: string, lastSent: { current: string | undefined }): Promise<void> {
+/** A failed send is tried again this long after, while the app stays open (the server may be restarting). */
+export const RETRY_DELAY_MS = 60_000;
+
+/** Sends this phone's subscription and reminder list; skips the request when it matches the last one sent. False when the send failed. */
+async function sync(deviceId: string, list: string, lastSent: { current: string | undefined }): Promise<boolean> {
   const subscription = await currentPushSubscription();
-  if (!subscription) return; // blocked or removed in the phone settings: Settings shows Off
+  if (!subscription) return true; // blocked or removed in the phone settings: Settings shows Off
   const payload = { subscription: subscription.toJSON(), reminders: JSON.parse(list) as PushReminder[], tz: timeZone() };
   const text = JSON.stringify(payload);
-  if (text === lastSent.current) return;
+  if (text === lastSent.current) return true;
   try {
     await putDevice(deviceId, payload);
     lastSent.current = text;
+    return true;
   } catch {
-    lastSent.current = undefined; // offline or server down: sent again when the app comes back or goes online
+    lastSent.current = undefined; // offline or server down: sent again later, or when the app comes back or goes online
+    return false;
   }
 }
 
@@ -31,7 +36,15 @@ async function sync(deviceId: string, list: string, lastSent: { current: string 
  * (like AppBadge, a root-level component that renders nothing). It sends on app start, after any change
  * (debounced), and whenever the app returns to the foreground or goes back online.
  */
-export default function PushSync({ now: fixedNow, delayMs = SYNC_DELAY_MS }: { now?: Date; delayMs?: number }) {
+export default function PushSync({
+  now: fixedNow,
+  delayMs = SYNC_DELAY_MS,
+  retryMs = RETRY_DELAY_MS,
+}: {
+  now?: Date;
+  delayMs?: number;
+  retryMs?: number;
+}) {
   const now = useNow(fixedNow);
   const settings = useLiveQuery(() => getSettings(), []);
   const sources = useScheduleSources();
@@ -39,6 +52,16 @@ export default function PushSync({ now: fixedNow, delayMs = SYNC_DELAY_MS }: { n
   const [wake, setWake] = useState(0);
   const lastSent = useRef<string | undefined>(undefined);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const mounted = useRef(true);
+  const retry = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      window.clearTimeout(retry.current);
+    };
+  }, []);
 
   const deviceId = settings?.pushEnabled ? settings.pushDeviceId : undefined;
   const list = deviceId && sources && vets ? JSON.stringify(buildPushReminders(sources.feedings, sources.care, vets, now)) : undefined;
@@ -63,11 +86,18 @@ export default function PushSync({ now: fixedNow, delayMs = SYNC_DELAY_MS }: { n
       return;
     }
     const timer = window.setTimeout(() => {
+      window.clearTimeout(retry.current);
       // One request at a time, in order, so an older list never lands after a newer one.
-      queue.current = queue.current.then(() => sync(deviceId, list, lastSent)).catch(() => {});
+      queue.current = queue.current
+        .then(async () => {
+          if (!mounted.current) return;
+          const ok = await sync(deviceId, list, lastSent);
+          if (!ok && mounted.current) retry.current = window.setTimeout(() => setWake((n) => n + 1), retryMs);
+        })
+        .catch(() => {});
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [deviceId, list, wake, delayMs]);
+  }, [deviceId, list, wake, delayMs, retryMs]);
 
   return null;
 }
