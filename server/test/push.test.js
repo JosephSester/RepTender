@@ -26,7 +26,7 @@ it('sets the VAPID details once and sends the payload as JSON with a TTL', async
   expect(lib.calls.vapid).toEqual([[keys.subject, 'PUBLIC', 'PRIVATE']]);
   expect(await send(subscription, { title: 'Feed Noodle', tag: 'r1' })).toBe('ok');
   expect(lib.calls.sent).toEqual([
-    { sub: subscription, body: '{"title":"Feed Noodle","tag":"r1"}', options: { TTL: TTL_SECONDS, urgency: 'high', timeout: 15_000 } },
+    { sub: subscription, body: '{"title":"Feed Noodle","tag":"r1"}', options: { TTL: TTL_SECONDS, urgency: 'high', timeout: 10_000 } },
   ]);
 });
 

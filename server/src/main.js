@@ -47,6 +47,8 @@ const server = http.createServer((req, res) => {
 });
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
+// Longer than Caddy's idle upstream connections, so Caddy never reuses one Node has just closed (a 502 for PUT/POST/DELETE).
+server.keepAliveTimeout = 125_000;
 
 const tick = () => scheduler.tick().catch((err) => log(`tick failed: ${err?.message ?? err}`));
 const timer = setInterval(tick, TICK_MS);

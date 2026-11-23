@@ -52,6 +52,9 @@ describe('subscriptions', () => {
     expect(() => validateSubscription({ endpoint: 'https://fcm.googleapis.com/x' })).toThrow('subscription.keys');
     expect(() => validateSubscription({ ...sub(), keys: { p256dh: 'short', auth: AUTH } })).toThrow('subscription.keys');
     expect(() => validateSubscription({ ...sub(), keys: { p256dh: P256DH, auth: 'no spaces allowed!!' } })).toThrow('subscription.keys');
+    expect(() => validateSubscription({ ...sub(), keys: { p256dh: 'B'.repeat(86), auth: AUTH } })).toThrow('subscription.keys');
+    expect(() => validateSubscription({ ...sub(), keys: { p256dh: P256DH, auth: 'A'.repeat(16) } })).toThrow('subscription.keys');
+    expect(validateSubscription({ ...sub(), keys: { p256dh: `${'B'.repeat(87)}=`, auth: `${AUTH}==` } }).keys.auth).toBe(`${AUTH}==`);
     expect(() => validateSubscription(null)).toThrow('subscription is missing');
   });
 });

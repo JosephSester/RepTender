@@ -10,7 +10,7 @@ export function createSender(webpush, { publicKey, privateKey, subject }) {
   webpush.setVapidDetails(subject, publicKey, privateKey);
   return async function send(subscription, payload) {
     try {
-      await webpush.sendNotification(subscription, JSON.stringify(payload), { TTL: TTL_SECONDS, urgency: 'high', timeout: 15_000 });
+      await webpush.sendNotification(subscription, JSON.stringify(payload), { TTL: TTL_SECONDS, urgency: 'high', timeout: 10_000 });
       return 'ok';
     } catch (err) {
       const status = err?.statusCode;

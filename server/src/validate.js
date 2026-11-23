@@ -40,7 +40,7 @@ const isPushHost = (host) => HOSTNAME.test(host) && PUSH_HOSTS.some((h) => host 
 
 const isKey = (v, min, max) => typeof v === 'string' && v.length >= min && v.length <= max && BASE64URL.test(v);
 
-/** PushSubscription.toJSON() from the browser. Only the endpoint and the two keys are kept. */
+/** PushSubscription.toJSON() from the browser. Only the endpoint and the two keys are kept (a 65-byte P-256 key and a 16-byte secret, base64url). */
 export function validateSubscription(v) {
   if (!isObject(v)) throw new ValidationError('subscription is missing');
   const { endpoint, keys } = v;
@@ -57,7 +57,7 @@ export function validateSubscription(v) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !isPushHost(url.hostname)) {
     throw new ValidationError('subscription.endpoint is not a known push service');
   }
-  if (!isObject(keys) || !isKey(keys.p256dh, 64, 128) || !isKey(keys.auth, 16, 44)) {
+  if (!isObject(keys) || !isKey(keys.p256dh, 87, 88) || !isKey(keys.auth, 22, 24)) {
     throw new ValidationError('subscription.keys are not valid');
   }
   return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };

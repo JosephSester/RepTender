@@ -3,6 +3,7 @@ dist/
 dev-dist/
 server/data/
 coverage/
+tsconfig.tsbuildinfo
 .superpowers/
 .claude/settings.local.json
 .env

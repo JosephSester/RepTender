@@ -10,6 +10,9 @@ export class PushError extends Error {
   }
 }
 
+/** Window event fired once "Turn on" has registered this phone. */
+export const PUSH_TURNED_ON = 'reptender-push-on';
+
 export const BLOCKED_TEXT =
   'Notifications are blocked for RepTender. Allow them in the phone settings (iPhone: Settings → Notifications → RepTender; ' +
   'Android: long-press the RepTender icon → App info → Notifications), then try again.';
@@ -45,6 +48,8 @@ export async function turnOnPush(): Promise<void> {
   }
   await putDevice(deviceId, { subscription: subscription.toJSON(), reminders: [], tz: timeZone() });
   await updateSettings({ pushEnabled: true });
+  // PushSync sends the full list now, also when the setting was already on (the phone settings had dropped the subscription).
+  window.dispatchEvent(new Event(PUSH_TURNED_ON));
 }
 
 /**

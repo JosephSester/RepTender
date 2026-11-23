@@ -6,6 +6,7 @@ import { updateSettings } from '../../db/settings';
 import { createPet } from '../../db/pets';
 import { logFeeding } from '../../db/feedings';
 import { createVetVisit } from '../../db/vetVisits';
+import { turnOnPush } from './pushActions';
 import { mockPush, mockPushServer, TEST_ENDPOINT, unmockPush, type ServerCall } from '../../test/push';
 
 const now = new Date(2026, 10, 22, 12, 0);
@@ -132,4 +133,23 @@ it('does nothing while notifications are off or the subscription is gone', async
   await vi.waitFor(() => expect(push.pushManager.getSubscription).toHaveBeenCalled());
   await pause();
   expect(again.calls).toEqual([]);
+});
+
+it('sends the full list when notifications are turned on again after the phone settings dropped them', async () => {
+  await updateSettings({ pushDeviceId: DEVICE, pushEnabled: true }); // still "on", but no subscription any more
+  const push = mockPush({ permission: 'granted' });
+  const server = mockPushServer();
+  render(<PushSync now={now} delayMs={0} />);
+  await vi.waitFor(() => expect(push.pushManager.getSubscription).toHaveBeenCalled());
+  await pause();
+  expect(server.calls).toEqual([]);
+  await act(() => turnOnPush());
+  const puts = () => server.calls.filter((c) => c.method === 'PUT');
+  expect(puts()).toHaveLength(1);
+  expect((puts()[0].body as { reminders: unknown[] }).reminders).toEqual([]); // registering
+  await vi.waitFor(() => expect(puts()).toHaveLength(2));
+  expect(titles(puts()[1])).toEqual([
+    [iso(24, 18), 'Feed Noodle · 1 Pinky mouse'],
+    [iso(25, 9), 'Noodle is 1 day late'],
+  ]);
 });

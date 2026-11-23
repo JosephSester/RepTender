@@ -7,6 +7,7 @@ import { currentPushSubscription } from '../../lib/pushClient';
 import { useNow } from '../../ui/useNow';
 import { useScheduleSources } from '../schedule/scheduleSources';
 import { useVetSources } from './pushSources';
+import { PUSH_TURNED_ON } from './pushActions';
 
 /** Changes are sent this long after the last one, so a burst of edits makes one request. */
 export const SYNC_DELAY_MS = 2000;
@@ -72,11 +73,17 @@ export default function PushSync({
       lastSent.current = undefined; // send even if nothing changed: the server may have lost it
       setWake((n) => n + 1);
     };
+    const turnedOn = () => {
+      lastSent.current = undefined;
+      setWake((n) => n + 1);
+    };
     document.addEventListener('visibilitychange', wakeUp);
     window.addEventListener('online', wakeUp);
+    window.addEventListener(PUSH_TURNED_ON, turnedOn);
     return () => {
       document.removeEventListener('visibilitychange', wakeUp);
       window.removeEventListener('online', wakeUp);
+      window.removeEventListener(PUSH_TURNED_ON, turnedOn);
     };
   }, []);
 
