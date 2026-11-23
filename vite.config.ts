@@ -45,6 +45,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // Push notifications: the push and notificationclick handlers live in public/push-sw.js.
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

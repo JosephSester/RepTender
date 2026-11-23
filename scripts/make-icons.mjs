@@ -18,4 +18,7 @@ await sharp({ create: { width: 512, height: 512, channels: 4, background: '#2F4A
   .png()
   .toFile(file('icon-maskable-512.png'));
 
+// Notification badge (Android status bar): a white eye silhouette on transparent, since only its alpha is shown.
+await sharp(await readFile(file('badge.svg')), { density: 1024 }).resize(96, 96).png().toFile(file('badge-96.png'));
+
 console.log('icons written to public/icons/');

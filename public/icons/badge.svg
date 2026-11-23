@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Android draws a notification badge as a one-color silhouette (alpha only): the eye with its slit pupil cut out. -->
+  <path fill="#fff" fill-rule="evenodd" d="M4 50 Q50 2 96 50 Q50 98 4 50 Z M50 24 A7 26 0 1 1 50 76 A7 26 0 1 1 50 24 Z"/>
+</svg>
