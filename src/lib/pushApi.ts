@@ -20,12 +20,22 @@ export interface DevicePayload {
   tz: string;
 }
 
+/** A call that hangs this long on a weak connection is given up, so the Settings buttons never stay stuck. */
+export const PUSH_CALL_TIMEOUT_MS = 15_000;
+
+/** A P-256 public key: 65 bytes as unpadded base64url. */
+const VAPID_KEY = /^[A-Za-z0-9_-]{87}$/;
+
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), PUSH_CALL_TIMEOUT_MS);
   let res: Response;
   try {
-    res = await fetch(`${PUSH_SERVER_URL}${path}`, { ...init, cache: 'no-store' });
+    res = await fetch(`${PUSH_SERVER_URL}${path}`, { ...init, cache: 'no-store', signal: abort.signal });
   } catch {
     throw new PushApiError("Couldn't reach the reminder server. Check the internet connection and try again.");
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) throw new PushApiError(`The reminder server answered with an error (${res.status}). Please try again later.`, res.status);
   return res;
@@ -35,7 +45,7 @@ export async function fetchVapidKey(): Promise<string> {
   const res = await call('/api/vapid-public-key');
   const json: unknown = await res.json().catch(() => undefined);
   const key = (json as { publicKey?: unknown } | undefined)?.publicKey;
-  if (typeof key !== 'string' || key === '') throw new PushApiError('The reminder server sent no key. Please try again later.');
+  if (typeof key !== 'string' || !VAPID_KEY.test(key)) throw new PushApiError('The reminder server sent no key. Please try again later.');
   return key;
 }
 

@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { deleteDevice, fetchVapidKey, PUSH_SERVER_URL, PushApiError, putDevice, sendTestPush, timeZone } from './pushApi';
+import { deleteDevice, fetchVapidKey, PUSH_CALL_TIMEOUT_MS, PUSH_SERVER_URL, PushApiError, putDevice, sendTestPush, timeZone } from './pushApi';
 import { mockPushServer, TEST_ENDPOINT, TEST_VAPID_KEY } from '../test/push';
 
 const ID = '0123456789abcdef0123456789abcdef';
 const subscription = { endpoint: TEST_ENDPOINT, expirationTime: null, keys: { p256dh: 'p', auth: 'a' } };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -40,4 +41,24 @@ it('turns failures into PushApiError with a message to show', async () => {
   expect(err).toBeInstanceOf(PushApiError);
   expect((err as PushApiError).status).toBe(410);
   expect((err as PushApiError).message).toBe('The reminder server answered with an error (410). Please try again later.');
+});
+
+it('gives up on a call that hangs', async () => {
+  vi.useFakeTimers();
+  const fetchMock = vi.fn(
+    (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  const result = sendTestPush(ID).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(PUSH_CALL_TIMEOUT_MS);
+  const err = await result;
+  expect(err).toBeInstanceOf(PushApiError);
+  expect((err as PushApiError).message).toContain("Couldn't reach the reminder server");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('refuses a key that is not a P-256 public key', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ publicKey: 'not a key!' }), { status: 200 })));
+  await expect(fetchVapidKey()).rejects.toThrow('The reminder server sent no key');
 });
