@@ -18,6 +18,7 @@ import AddScreen from '../features/add/AddScreen';
 import AppBadge from '../features/schedule/AppBadge';
 import PushSync from '../features/push/PushSync';
 import NotificationOpen from '../features/push/NotificationOpen';
+import ShareSync from '../features/share/ShareSync';
 import CrashTest from './CrashTest';
 
 export function AppRoutes() {
@@ -51,6 +52,7 @@ export default function App() {
       <ThemeSync />
       <AppBadge />
       <PushSync />
+      <ShareSync />
       <NotificationOpen />
       <AppRoutes />
     </HashRouter>

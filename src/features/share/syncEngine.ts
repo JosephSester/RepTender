@@ -24,6 +24,9 @@ export function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/** Resolves once all share work queued so far has finished (tests wait for it before they end). */
+export const shareWorkIdle = (): Promise<void> => exclusive(async () => {});
+
 /** Splits the changes into requests the server accepts. Always at least one (possibly empty) batch. */
 export function batches(changes: OutgoingChange[]): OutgoingChange[][] {
   const out: OutgoingChange[][] = [[]];
