@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -10,6 +10,8 @@ import { listFeedings, logFeeding } from '../../db/feedings';
 
 const now = new Date(2026, 10, 8, 9, 0);
 let petId: string;
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   await resetDb();
@@ -76,6 +78,5 @@ describe('FeedingHistory', () => {
     expect(confirm).not.toHaveBeenCalled();
     await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
     await vi.waitFor(async () => expect(await listFeedings(petId)).toHaveLength(2));
-    confirm.mockRestore();
   });
 });
