@@ -8,6 +8,7 @@ import { resetDb } from '../../db/db';
 import { createPet, getPet } from '../../db/pets';
 import { updateSettings } from '../../db/settings';
 import { listMeasurements, logMeasurement } from '../../db/measurements';
+import { lengthToMm } from '../../domain/units';
 import { renderAt } from '../../test/render';
 
 const now = new Date(2026, 10, 8, 9, 0);
@@ -109,7 +110,7 @@ describe('WeightScreen', () => {
     renderWeight();
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
-    const sheet = screen.getByRole('dialog', { name: 'Edit weight & length' });
+    const sheet = await screen.findByRole('dialog', { name: 'Edit weight & length' });
     expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-01');
     expect(within(sheet).getByLabelText('Weight (oz)')).toHaveValue(1.5);
     expect(within(sheet).getByLabelText('Length (in)')).toHaveValue(18);
@@ -121,12 +122,27 @@ describe('WeightScreen', () => {
     expect(ms.at(-1)).toMatchObject({ date: '2026-11-02', weightG: 42, lengthMm: 457.2 });
   });
 
+  it('a length that does not survive the display round trip is kept exactly when untouched', async () => {
+    // 450 mm shows as 17.7 in, and 17.7 in is 449.58 mm: re-converting the shown text would change the stored number.
+    await logMeasurement({ petId, date: '2026-11-05', weightG: 40, lengthMm: 450 });
+    expect(lengthToMm(17.7, 'in')).not.toBe(450);
+    renderWeight();
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Edit weight & length' });
+    expect(within(sheet).getByLabelText('Length (in)')).toHaveValue(17.7);
+    fireEvent.change(within(sheet).getByLabelText('Date'), { target: { value: '2026-11-06' } });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await listMeasurements(petId)).at(-1)).toMatchObject({ date: '2026-11-06', weightG: 40, lengthMm: 450 });
+  });
+
   it('a changed value is converted from what was typed; an emptied one is removed', async () => {
     await updateSettings({ weightUnit: 'oz' });
     renderWeight();
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
-    const sheet = screen.getByRole('dialog', { name: 'Edit weight & length' });
+    const sheet = await screen.findByRole('dialog', { name: 'Edit weight & length' });
     await userEvent.clear(within(sheet).getByLabelText('Weight (oz)'));
     await userEvent.type(within(sheet).getByLabelText('Weight (oz)'), '1.6');
     await userEvent.clear(within(sheet).getByLabelText('Length (in)'));
@@ -141,7 +157,7 @@ describe('WeightScreen', () => {
     renderWeight();
     const [, , oldest] = await screen.findAllByRole('article'); // 36 g, no length
     await userEvent.click(within(oldest!).getByRole('button', { name: 'Edit' }));
-    const sheet = screen.getByRole('dialog', { name: 'Edit weight & length' });
+    const sheet = await screen.findByRole('dialog', { name: 'Edit weight & length' });
     await userEvent.clear(within(sheet).getByLabelText('Weight (g)'));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
     expect(await within(sheet).findByRole('alert')).toHaveTextContent('Enter a weight or a length');

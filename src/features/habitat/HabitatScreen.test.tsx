@@ -162,7 +162,7 @@ describe('HabitatScreen', () => {
     renderHabitat();
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
-    const sheet = screen.getByRole('dialog', { name: 'Edit habitat reading' });
+    const sheet = await screen.findByRole('dialog', { name: 'Edit habitat reading' });
     expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-08');
     expect(within(sheet).getByLabelText('Time')).toHaveValue('08:15');
     expect(within(sheet).getByLabelText('Warm side (°F)')).toHaveValue(88);
@@ -179,6 +179,25 @@ describe('HabitatScreen', () => {
     expect(edited.warmC).toBe(f(88));
     expect(edited.humidityPct).toBe(55);
     expect(edited.coolC).toBeUndefined();
+  });
+
+  it('a temperature that does not survive the display round trip is kept exactly when untouched', async () => {
+    // 31.2 °C shows as 88 °F, and 88 °F is 31.11 °C: re-converting the shown text would change the stored number.
+    await logHabitatReading({ petId, at: new Date(2026, 10, 9, 8, 15).toISOString(), warmC: 31.2, coolC: 23.4, humidityPct: 50 });
+    expect(tempToC(88, 'F')).not.toBe(31.2);
+    expect(tempToC(74, 'F')).not.toBe(23.4);
+    renderHabitat();
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Edit habitat reading' });
+    expect(within(sheet).getByLabelText('Warm side (°F)')).toHaveValue(88);
+    expect(within(sheet).getByLabelText('Cool side (°F)')).toHaveValue(74);
+    await userEvent.clear(within(sheet).getByLabelText('Humidity (%)'));
+    await userEvent.type(within(sheet).getByLabelText('Humidity (%)'), '55');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const edited = (await listHabitatReadings(petId)).at(-1)!;
+    expect(edited).toMatchObject({ warmC: 31.2, coolC: 23.4, humidityPct: 55 });
   });
 
   it('deletes a reading at once, and Undo brings it back', async () => {
