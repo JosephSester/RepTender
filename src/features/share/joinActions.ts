@@ -64,7 +64,12 @@ export async function findSharedPet(codeInput: string, name: string): Promise<Pe
 }
 
 /** Cancel after Find pet: this phone leaves the share again (best effort). */
-export const cancelJoin = (pending: PendingJoin): Promise<void> => exclusive(() => leaveShare(pending.shareId, pending.token).catch(() => {}));
+export const cancelJoin = (pending: PendingJoin): Promise<void> =>
+  exclusive(async () => {
+    // Leaving the screen while "Joining…" is shown queues this behind the join: once the join has written the share, keep it.
+    if ((await db.shares.get(pending.shareId))?.token === pending.token) return;
+    await leaveShare(pending.shareId, pending.token).catch(() => {});
+  });
 
 /**
  * Join (spec §2.4): writes the shared pet with the owner's ids and its history. With `replacePetId`, that local pet's
@@ -81,15 +86,27 @@ export function completeJoin(pending: PendingJoin, replacePetId?: string): Promi
         throw new ShareError(`This phone already has a copy of ${pending.petName}. Choose it under "Is this one of your pets?".`);
       }
       let photoId: string | undefined;
+      const visitPhotos = new Map<string, string[]>(); // vet visit id -> this phone's photos of it
       if (replacePetId) {
         photoId = (await db.pets.get(replacePetId))?.photoId;
-        await deletePet(replacePetId, { keepPhoto: true });
+        // Photos are never shared, so each phone keeps its own: those of a visit that comes back from the sharer stay.
+        const returning = new Set(pending.pulled.records.filter((r) => r.table === 'vetVisits' && r.row !== null).map((r) => r.id));
+        for (const v of await db.vetVisits.where('petId').equals(replacePetId).toArray()) {
+          if (returning.has(v.id) && v.photoIds.length > 0) visitPhotos.set(v.id, v.photoIds);
+        }
+        await deletePet(replacePetId, { keepPhoto: true, keepVisitPhotos: new Set(visitPhotos.keys()) });
         await db.shares.where('petId').equals(replacePetId).delete();
       }
       await db.shares.where('petId').equals(pending.petId).delete(); // an old "stopped" note
       await db.shares.add(share);
       await applyRecords(share.id, pending.pulled.records, null, { lastSeq: pending.pulled.seq, members: pending.pulled.members });
       if (photoId && (await db.pets.get(pending.petId))) await db.pets.update(pending.petId, { photoId });
+      // photoIds are local-only (not part of a row's shared form), so putting them back doesn't make the row look changed.
+      for (const [visitId, photoIds] of visitPhotos) {
+        const visit = await db.vetVisits.get(visitId);
+        if (visit?.petId === pending.petId) await db.vetVisits.update(visitId, { photoIds });
+        else await db.photos.bulkDelete(photoIds); // the visit didn't make it in: its photos would be orphans
+      }
     });
     return pending.petId;
   });

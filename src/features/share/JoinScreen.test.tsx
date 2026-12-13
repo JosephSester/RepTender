@@ -8,8 +8,10 @@ import { archivePet, createPet } from '../../db/pets';
 import { logFeeding } from '../../db/feedings';
 import { addNote } from '../../db/notes';
 import { savePhoto } from '../../db/photos';
+import { createVetVisit } from '../../db/vetVisits';
+import { pendingSignature } from '../../db/shares';
 import { mockShareServer, type ShareServer } from '../../test/shareServer';
-import { normalizeInviteCode } from './joinActions';
+import { cancelJoin, completeJoin, findSharedPet, normalizeInviteCode } from './joinActions';
 import { shareWorkIdle, syncShare } from './syncEngine';
 
 const ts = '2026-12-12T18:00:00.000Z';
@@ -145,6 +147,30 @@ describe('joining in place of a pet already on this phone', () => {
   });
 });
 
+describe('joining the same pet again keeps its own vet photos', () => {
+  it('keeps the photo of a visit that comes back, drops the photo of a visit the sharer lacks, and sends nothing back', async () => {
+    const dad = dadSharedNoodle();
+    const photo = () => savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 1, height: 1 });
+    await db.pets.add({ ...(server.row(dad.shareId, 'pets', dad.petId) as object), id: dad.petId } as never);
+    const kept = await createVetVisit({ petId: dad.petId, date: '2026-12-01', clinic: 'Exotic Vets', photoIds: [await photo()] });
+    const lost = await createVetVisit({ petId: dad.petId, date: '2026-12-02', clinic: 'Other Clinic', photoIds: [await photo()] });
+    const { photoIds: keptPhotos, ...shared } = kept;
+    server.remoteSync(dad.shareId, dad.memberId, [{ table: 'vetVisits', id: kept.id, row: shared as never }]);
+    const user = await findPet(dad.code);
+    await user.click(await screen.findByRole('button', { name: 'Join' }));
+    await screen.findByRole('heading', { name: 'Noodle' });
+    expect(await db.vetVisits.get(kept.id)).toMatchObject({ clinic: 'Exotic Vets', photoIds: keptPhotos });
+    expect(await db.photos.get(keptPhotos[0]!)).toBeDefined();
+    expect(await db.vetVisits.get(lost.id)).toBeUndefined();
+    expect(await db.photos.get(lost.photoIds[0]!)).toBeUndefined();
+    expect(await db.photos.count()).toBe(1);
+    await shareWorkIdle();
+    expect(await pendingSignature()).toBe(''); // the restored photoIds are local only: nothing looks changed
+    expect(await syncShare(dad.shareId)).toBe('synced');
+    for (const call of server.routeCalls('sync')) expect((call.body as { changes: unknown[] }).changes).toEqual([]);
+  });
+});
+
 describe('a share this phone already has', () => {
   /** This phone is Dad: it owns the share and holds the pet. */
   async function ownShare() {
@@ -189,6 +215,26 @@ describe('a share this phone already has', () => {
     await findPet(dad.code);
     const radios = await screen.findAllByRole('radio');
     expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['No, add it as a new pet', "Yes, it's my Ziggy"]);
+  });
+});
+
+describe('cancelJoin', () => {
+  it('does nothing once the join has completed (leaving the screen while "Joining..." is shown)', async () => {
+    const dad = dadSharedNoodle();
+    const pending = await findSharedPet(dad.code, 'Alex');
+    await completeJoin(pending);
+    await cancelJoin(pending);
+    expect(server.routeCalls('leave')).toHaveLength(0);
+    expect(server.shares.get(dad.shareId)!.members.size).toBe(2);
+    expect(await db.shares.get(dad.shareId)).toMatchObject({ role: 'member', token: pending.token });
+  });
+
+  it('leaves the share when the join never happened', async () => {
+    const dad = dadSharedNoodle();
+    const pending = await findSharedPet(dad.code, 'Alex');
+    await cancelJoin(pending);
+    expect(server.routeCalls('leave')).toHaveLength(1);
+    expect(server.shares.get(dad.shareId)!.members.size).toBe(1);
   });
 });
 
