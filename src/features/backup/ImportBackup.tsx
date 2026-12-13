@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { parseBackup, restoreBackup, summarizeBackup, summaryText, type ParsedBackup } from '../../db/backup';
 import { BackupError } from '../../db/backupSchema';
 import { Sheet } from '../../ui/Sheet';
+import { hideRemindToast, hideUndoToast } from '../reminders/toastStore';
 
 interface Pending {
   backup: ParsedBackup;
@@ -37,6 +38,9 @@ export function ImportBackup() {
     setRestoring(true);
     try {
       await restoreBackup(pending.backup);
+      // A pending Undo or reminder would act on data that no longer exists.
+      hideUndoToast();
+      hideRemindToast();
       setNote(`Backup imported: ${pending.summary}.`);
     } catch {
       setError('Import failed. Your data was not changed.');

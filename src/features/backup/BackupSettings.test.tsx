@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { subDays } from 'date-fns';
 import SettingsScreen from '../settings/SettingsScreen';
+import UndoToast from '../undo/UndoToast';
+import { showUndoToast } from '../reminders/toastStore';
 import { db, resetDb } from '../../db/db';
 import { createPet } from '../../db/pets';
 import { logFeeding } from '../../db/feedings';
@@ -104,6 +106,19 @@ describe('Import backup', () => {
     expect(screen.queryByRole('dialog', { name: 'Import backup' })).toBeNull();
     expect((await db.pets.toArray()).map((p) => p.name)).toEqual(['Noodle']);
     expect(await db.feedings.count()).toBe(1);
+  });
+
+  it('hides a pending Undo toast once the backup is restored', async () => {
+    const text = await backupText();
+    render(<MemoryRouter><SettingsScreen /><UndoToast /></MemoryRouter>);
+    await card();
+    act(() => showUndoToast('Poop deleted', async () => {}));
+    expect(await screen.findByRole('status', { name: 'Poop deleted' })).toBeInTheDocument();
+    pick(text);
+    const sheet = await screen.findByRole('dialog', { name: 'Import backup' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Replace all data' }));
+    expect(await within(await card()).findByRole('status')).toHaveTextContent('Backup imported');
+    expect(screen.queryByRole('status', { name: 'Poop deleted' })).toBeNull();
   });
 
   it('cancel keeps the current data', async () => {
