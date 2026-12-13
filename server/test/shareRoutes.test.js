@@ -301,4 +301,29 @@ describe('requests', () => {
     await restart();
     expect((await sync(alex, { since: 0, changes: [] })).json.changes.map((c) => c.id)).toEqual(['pet-1']);
   });
+
+  it('answers 503 "busy" beyond 4 share requests in flight, without touching device routes', async () => {
+    const { shareId, dad } = await sharedPet();
+    const port = new URL(base).port;
+    // Four sync requests whose bodies never finish: each holds a slot while the server waits for the rest.
+    const open = Array.from({ length: 4 }, () => {
+      const req = http.request({
+        host: '127.0.0.1', port, method: 'POST', path: `/api/shares/${shareId}/sync`,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': '1000', Authorization: `Bearer ${dad.token}` },
+      });
+      req.on('error', () => {});
+      req.write('{');
+      return req;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const busy = await call('/api/shares', { method: 'POST', body: { name: 'Sam', petName: 'Noodle', species: '' } });
+    expect(busy.status).toBe(503);
+    expect(busy.json).toEqual({ error: 'busy, try again' });
+    expect((await call(`/api/shares/${shareId}`, { token: dad.token })).status).toBe(503);
+    expect((await call('/api/join', { method: 'POST', body: { code: 'ABCD-EFGH', name: 'Sam' } })).status).toBe(503);
+    expect((await call('/api/health')).status).toBe(200);
+    expect((await call(`/api/devices/${DEVICE_A}`, { method: 'DELETE' })).status).toBe(204);
+    for (const req of open) req.destroy();
+    await vi.waitFor(async () => expect((await call(`/api/shares/${shareId}`, { token: dad.token })).status).toBe(200));
+  });
 });

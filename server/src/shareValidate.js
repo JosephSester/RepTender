@@ -5,6 +5,8 @@ export const SHARE_LIMITS = Object.freeze({
   /** Share routes only; the device routes keep LIMITS.maxBodyBytes. */
   maxBodyBytes: 2 * 1024 * 1024,
   maxShares: 50,
+  /** Share requests handled at the same time; more get 503 (the unit has MemoryMax=256M and also sends push reminders). */
+  maxInFlight: 4,
   maxMembers: 8,
   maxRecords: 20_000,
   maxRowBytes: 16 * 1024,

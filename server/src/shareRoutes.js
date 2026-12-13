@@ -222,7 +222,10 @@ export function createShareRoutes({ shares, store, send, now = Date.now, limits 
     return { status: 204 };
   }
 
-  return async function route(req, pathname) {
+  /** Share requests being handled now: each can hold a share's file (up to 8 MB) and a 2 MB body in memory. */
+  let inFlight = 0;
+
+  async function dispatch(req, pathname) {
     if (pathname === '/api/shares') {
       if (req.method !== 'POST') throw new HttpError(405, 'use POST', { Allow: 'POST' });
       return create(req);
@@ -243,5 +246,17 @@ export function createShareRoutes({ shares, store, send, now = Date.now, limits 
     if (sub === '/sync') return sync(req, id, token);
     if (sub === '/members/me') return leave(id, token);
     return req.method === 'GET' ? info(id, token) : stop(id, token);
+  }
+
+  return async function route(req, pathname) {
+    if (pathname !== '/api/shares' && pathname !== '/api/join' && !SHARE_PATH.test(pathname)) return undefined;
+    // Beyond the cap the answer comes before the body or the share file is read, so a burst can't exhaust memory.
+    if (inFlight >= limits.maxInFlight) throw new HttpError(503, 'busy, try again');
+    inFlight += 1;
+    try {
+      return await dispatch(req, pathname);
+    } finally {
+      inFlight -= 1;
+    }
   };
 }
