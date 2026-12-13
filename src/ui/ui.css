@@ -369,6 +369,17 @@
   font-size: 8px;
   line-height: 13px;
 }
+/* Plan 5: a day that holds other entries (poop, shed, weight, habitat, note, vet) on the profile calendar. */
+.cal-dot {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .cal-legend {
   display: flex;
   flex-wrap: wrap;

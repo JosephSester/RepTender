@@ -69,6 +69,25 @@ describe('PetProfile', () => {
     expect(screen.getByText('Calm, great eater.')).toBeInTheDocument();
   });
 
+  it('puts a dot under days with other entries (not feedings)', async () => {
+    const p = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5 });
+    await logFeeding({ petId: p.id, at: at(2), foodItem: 'Pinky mouse', quantity: 1, outcome: 'refused' });
+    await logFeeding({ petId: p.id, at: at(3), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate' });
+    await addNote({ petId: p.id, at: at(3), text: 'Struck fast' });
+    await logPoop({ petId: p.id, at: new Date(2026, 10, 6, 8, 0).toISOString(), kind: 'normal' });
+    await logMeasurement({ petId: p.id, date: '2026-11-07', weightG: 42 });
+    renderProfile(p.id);
+
+    const poopDay = await screen.findByRole('button', { name: 'November 6: other entries' });
+    expect(poopDay.querySelector('.cal-dot')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'November 7: other entries' })).toBeInTheDocument();
+    const fedDay = screen.getByRole('button', { name: 'November 3: ate, other entries' });
+    expect(fedDay).toHaveClass('is-ate');
+    expect(fedDay.querySelector('.cal-dot')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'November 2: refused' }).querySelector('.cal-dot')).toBeNull();
+    expect(screen.getByRole('button', { name: 'November 5' }).querySelector('.cal-dot')).toBeNull();
+  });
+
   it('moves between months', async () => {
     const p = await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
     renderProfile(p.id);

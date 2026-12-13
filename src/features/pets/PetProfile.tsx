@@ -7,7 +7,7 @@ import { CalendarLegend, MonthCalendar } from '../../ui/MonthCalendar';
 import { speciesEmoji } from '../../ui/PetAvatar';
 import { usePhotoUrl } from '../../ui/usePhotoUrl';
 import { useNow } from '../../ui/useNow';
-import { buildMonthMarks } from '../../domain/calendar';
+import { buildMonthMarks, entryDays } from '../../domain/calendar';
 import { dueStatus, lastMeal, nextFeedingDue, statusLabel } from '../../domain/feeding';
 import { formatAge } from '../../domain/age';
 import type { ParentRef, Pet } from '../../domain/types';
@@ -131,7 +131,13 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
       </Card>
 
       <Card>
-        <MonthCalendar {...month} marks={marks} onPrev={() => shift(-1)} onNext={() => shift(1)} />
+        <MonthCalendar
+          {...month}
+          marks={marks}
+          dotDays={entryDays(husbandry)}
+          onPrev={() => shift(-1)}
+          onNext={() => shift(1)}
+        />
         <CalendarLegend />
         <div className="row cal-foot">
           <span className="grow muted">{`${plural(meals, 'meal')} · ${plural(refusals, 'refusal')} this month`}</span>

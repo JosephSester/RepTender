@@ -1,4 +1,4 @@
-import { addDays, getDay, getDaysInMonth, parseISO } from 'date-fns';
+import { addDays, getDay, getDaysInMonth, isValid, parseISO } from 'date-fns';
 import type { Feeding, Regurgitation } from './types';
 import { dateKey } from './dates';
 
@@ -10,6 +10,27 @@ export function monthCells(year: number, month: number): (Date | null)[] {
   const cells: (Date | null)[] = Array.from({ length: getDay(first) }, () => null);
   for (let day = 1; day <= getDaysInMonth(first); day++) cells.push(new Date(year, month, day));
   return cells;
+}
+
+/** The pet's non-feeding entries, as far as their day goes (`usePetHusbandry` data fits). */
+export interface EntryDayInput {
+  poops: readonly { at: string }[];
+  readings: readonly { at: string }[];
+  notes: readonly { at: string }[];
+  sheds: readonly { date: string }[];
+  measurements: readonly { date: string }[];
+  visits: readonly { date: string }[];
+}
+
+/** Spec Part 1 §1.3: the local days (yyyy-MM-dd) with any non-feeding entry: the profile calendar's dots. */
+export function entryDays(d: EntryDayInput): Set<string> {
+  const days = new Set<string>();
+  for (const e of [...d.poops, ...d.readings, ...d.notes]) {
+    const t = parseISO(e.at);
+    if (isValid(t)) days.add(dateKey(t));
+  }
+  for (const e of [...d.sheds, ...d.measurements, ...d.visits]) days.add(e.date);
+  return days;
 }
 
 export interface MonthMarkInput {

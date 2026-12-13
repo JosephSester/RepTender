@@ -24,10 +24,12 @@ export interface MonthCalendarProps {
   selectedKey?: string;
   /** Small icon under the day number (large calendar), e.g. 🐭 for a meal. */
   dayIcon?: (key: string) => string | undefined;
+  /** Days (yyyy-MM-dd) that get a small dot: they hold other entries (the pet profile, spec Part 1 §1.3). */
+  dotDays?: ReadonlySet<string>;
 }
 
 export function MonthCalendar({
-  year, month, marks, size = 'compact', onPrev, onNext, onSelectDay, selectedKey, dayIcon,
+  year, month, marks, size = 'compact', onPrev, onNext, onSelectDay, selectedKey, dayIcon, dotDays,
 }: MonthCalendarProps) {
   const title = format(new Date(year, month, 1), 'MMMM yyyy');
   return (
@@ -53,7 +55,8 @@ export function MonthCalendar({
             set.has('today') && 'is-today',
             selectedKey === key && 'is-selected',
           ].filter(Boolean).join(' ');
-          const words = [...set].map((m) => MARK_WORDS[m]);
+          const dotted = dotDays?.has(key) ?? false;
+          const words = [...[...set].map((m) => MARK_WORDS[m]), ...(dotted ? ['other entries'] : [])];
           const label = `${format(day, 'MMMM d')}${words.length ? `: ${words.join(', ')}` : ''}`;
           const icon = dayIcon?.(key);
           return (
@@ -68,6 +71,7 @@ export function MonthCalendar({
               {day.getDate()}
               {icon && <small aria-hidden="true">{icon}</small>}
               {set.has('refused') && size === 'compact' && <span className="cal-x" aria-hidden="true">✕</span>}
+              {dotted && <i className="cal-dot" aria-hidden="true" />}
             </button>
           );
         })}
