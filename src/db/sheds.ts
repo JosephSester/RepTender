@@ -13,14 +13,26 @@ export interface ShedInput {
   notes?: string;
 }
 
+export type ShedPatch = Partial<Pick<Shed, 'date' | 'quality' | 'inBlueDate' | 'notes'>>;
+
+const checkDate = (date: string): void => requireDateKey(date, 'Pick the shed date');
+
+/** The "in blue" day is optional, and on or before the shed date. */
+function checkInBlue(inBlueDate: string | undefined, date: string): void {
+  if (inBlueDate === undefined) return;
+  requireDateKey(inBlueDate, 'Pick the “in blue” date');
+  if (inBlueDate > date) throw new ValidationError('“In blue” must be on or before the shed date');
+}
+
+function checkQuality(quality: ShedQuality): void {
+  if (!SHED_QUALITIES.some((q) => q.value === quality)) throw new ValidationError('Pick how the shed went');
+}
+
 export async function logShed(input: ShedInput): Promise<Shed> {
-  requireDateKey(input.date, 'Pick the shed date');
+  checkDate(input.date);
   const inBlueDate = cleanText(input.inBlueDate);
-  if (inBlueDate !== undefined) {
-    requireDateKey(inBlueDate, 'Pick the “in blue” date');
-    if (inBlueDate > input.date) throw new ValidationError('“In blue” must be on or before the shed date');
-  }
-  if (!SHED_QUALITIES.some((q) => q.value === input.quality)) throw new ValidationError('Pick how the shed went');
+  checkInBlue(inBlueDate, input.date);
+  checkQuality(input.quality);
   return db.transaction('rw', [db.pets, db.sheds], async () => {
     const pet = await db.pets.get(input.petId);
     if (!pet) throw new Error(`Pet ${input.petId} not found`);
@@ -48,6 +60,26 @@ export async function markInBlue(petId: string, date: string): Promise<void> {
 export async function clearInBlue(petId: string): Promise<void> {
   const changed = await db.pets.update(petId, { inBlueSince: undefined, updatedAt: nowIso() });
   if (!changed) throw new Error(`Pet ${petId} not found`);
+}
+
+/**
+ * Spec Part 1 §1.1: the same checks as logShed, on the shed as it will be. An "in blue" day or note
+ * emptied in the patch is removed. The pet's "in blue" mark is left alone (only logging a shed clears it).
+ */
+export async function updateShed(id: string, patch: ShedPatch): Promise<void> {
+  if (patch.date !== undefined) checkDate(patch.date);
+  if (patch.quality !== undefined) checkQuality(patch.quality);
+  await db.transaction('rw', db.sheds, async () => {
+    const shed = await db.sheds.get(id);
+    if (!shed) throw new Error(`Shed ${id} not found`);
+    const next: Partial<Shed> = { updatedAt: nowIso() };
+    if (patch.date !== undefined) next.date = patch.date;
+    if (patch.quality !== undefined) next.quality = patch.quality;
+    if ('inBlueDate' in patch) next.inBlueDate = cleanText(patch.inBlueDate);
+    if ('notes' in patch) next.notes = cleanText(patch.notes);
+    checkInBlue('inBlueDate' in next ? next.inBlueDate : shed.inBlueDate, next.date ?? shed.date);
+    await db.sheds.update(id, next);
+  });
 }
 
 /** Deletes at once; the returned restore puts it back (the Undo toast). */

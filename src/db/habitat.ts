@@ -30,14 +30,21 @@ function checkHumidity(v: number | undefined): void {
   if (v !== undefined && !(Number.isFinite(v) && v >= 0 && v <= 100)) throw new ValidationError('Humidity must be 0–100%');
 }
 
-export async function logHabitatReading(input: HabitatReadingInput): Promise<HabitatReading> {
-  requireDateTime(input.at);
-  if (input.warmC === undefined && input.coolC === undefined && input.humidityPct === undefined) {
+export type HabitatReadingPatch = Partial<Pick<HabitatReading, 'at' | 'warmC' | 'coolC' | 'humidityPct'>>;
+
+/** A valid time and at least one value, each in range. */
+function checkReading(r: Omit<HabitatReadingInput, 'petId'>): void {
+  requireDateTime(r.at);
+  if (r.warmC === undefined && r.coolC === undefined && r.humidityPct === undefined) {
     throw new ValidationError('Enter at least one reading');
   }
-  checkTemp(input.warmC, 'Warm side');
-  checkTemp(input.coolC, 'Cool side');
-  checkHumidity(input.humidityPct);
+  checkTemp(r.warmC, 'Warm side');
+  checkTemp(r.coolC, 'Cool side');
+  checkHumidity(r.humidityPct);
+}
+
+export async function logHabitatReading(input: HabitatReadingInput): Promise<HabitatReading> {
+  checkReading(input);
   return db.transaction('rw', [db.pets, db.habitatReadings], async () => {
     if (!(await db.pets.get(input.petId))) throw new Error(`Pet ${input.petId} not found`);
     const ts = nowIso();
@@ -47,6 +54,25 @@ export async function logHabitatReading(input: HabitatReadingInput): Promise<Hab
     };
     await db.habitatReadings.add(r);
     return r;
+  });
+}
+
+/**
+ * Spec Part 1 §1.1: the same checks as logHabitatReading, on the reading as it will be (at least one
+ * value remains). A value set to undefined in the patch is removed.
+ */
+export async function updateHabitatReading(id: string, patch: HabitatReadingPatch): Promise<void> {
+  await db.transaction('rw', db.habitatReadings, async () => {
+    const r = await db.habitatReadings.get(id);
+    if (!r) throw new Error(`Habitat reading ${id} not found`);
+    const next = {
+      at: patch.at ?? r.at,
+      warmC: 'warmC' in patch ? patch.warmC : r.warmC,
+      coolC: 'coolC' in patch ? patch.coolC : r.coolC,
+      humidityPct: 'humidityPct' in patch ? patch.humidityPct : r.humidityPct,
+    };
+    checkReading(next);
+    await db.habitatReadings.update(id, { ...next, updatedAt: nowIso() });
   });
 }
 

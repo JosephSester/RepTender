@@ -40,6 +40,26 @@ export async function logMeasurement(input: MeasurementInput): Promise<Measureme
   });
 }
 
+export type MeasurementPatch = Partial<Pick<Measurement, 'date' | 'weightG' | 'lengthMm'>>;
+
+/**
+ * Spec Part 1 §1.1: the same checks as logMeasurement, on the entry as it will be (at least one of
+ * weight and length remains). A value set to undefined in the patch is removed.
+ */
+export async function updateMeasurement(id: string, patch: MeasurementPatch): Promise<void> {
+  await db.transaction('rw', db.measurements, async () => {
+    const m = await db.measurements.get(id);
+    if (!m) throw new Error(`Measurement ${id} not found`);
+    const next = {
+      date: patch.date ?? m.date,
+      weightG: 'weightG' in patch ? patch.weightG : m.weightG,
+      lengthMm: 'lengthMm' in patch ? patch.lengthMm : m.lengthMm,
+    };
+    validate({ petId: m.petId, ...next });
+    await db.measurements.update(id, { ...next, updatedAt: nowIso() });
+  });
+}
+
 /** Deletes at once; the returned restore puts it back (the Undo toast). */
 export function deleteMeasurement(id: string): Promise<Restore> {
   return deleteRow(db.measurements, id);
