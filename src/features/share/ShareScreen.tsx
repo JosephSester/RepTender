@@ -39,7 +39,7 @@ export default function ShareScreen() {
     if (shareId) void syncShare(shareId);
   }, [shareId]);
 
-  if (pet === null) return <PetNotFound />; // before the live queries: with no pet they stay undefined
+  if (pet === null) return <PetNotFound />; // before the loading check: with no pet the live queries stay undefined
   if (pet === undefined || share === undefined || suggested === undefined) return null;
 
   async function run(action: () => Promise<void>) {
