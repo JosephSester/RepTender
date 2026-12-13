@@ -67,18 +67,43 @@ export async function updateVetVisit(id: string, patch: VetVisitPatch): Promise<
   });
 }
 
+/** Reads a Blob into memory (Blob.arrayBuffer, or FileReader where that is missing). */
+function readBytes(b: Blob): Promise<ArrayBuffer> {
+  if (typeof b.arrayBuffer === 'function') return b.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read photo'));
+    reader.readAsArrayBuffer(b);
+  });
+}
+
+/** An in-memory copy: WebKit may drop the file behind a Blob once its row is deleted. */
+async function copyBlob(b: Blob): Promise<Blob> {
+  if (!(b instanceof Blob)) return b; // not a real Blob (fake-indexeddb in tests clones it to a plain object)
+  return new Blob([await readBytes(b)], { type: b.type });
+}
+
 /** Deletes the visit and its photos; the returned restore puts both back (the Undo toast). */
 export async function deleteVetVisit(id: string): Promise<Restore> {
+  // Copy the photo bytes into memory first, outside any transaction (awaiting non-Dexie
+  // promises inside one would commit it early).
+  const found = await db.vetVisits.get(id);
+  if (!found) return nothingToRestore;
+  const copies: Photo[] = [];
+  for (const photo of (await db.photos.bulkGet(found.photoIds)).filter((p): p is Photo => !!p)) {
+    copies.push({ ...photo, blob: await copyBlob(photo.blob), thumbBlob: await copyBlob(photo.thumbBlob) });
+  }
   const removed = await db.transaction('rw', [db.vetVisits, db.photos], async () => {
     const visit = await db.vetVisits.get(id);
     if (!visit) return undefined;
-    const photos = (await db.photos.bulkGet(visit.photoIds)).filter((p): p is Photo => !!p);
     await db.photos.bulkDelete(visit.photoIds);
     await db.vetVisits.delete(id);
-    return { visit, photos };
+    return visit;
   });
   if (!removed) return nothingToRestore;
-  const { visit, photos } = removed;
+  const visit = removed;
+  const photos = copies;
   return () =>
     db.transaction('rw', [db.pets, db.vetVisits, db.photos], async () => {
       if (!(await db.pets.get(visit.petId))) return;

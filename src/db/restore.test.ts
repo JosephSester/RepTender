@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetDb } from './db';
 import { createPet, deletePet, getPet } from './pets';
 import { deletePoop, logPoop } from './poops';
@@ -11,10 +11,19 @@ import { deleteFeeding, logFeeding } from './feedings';
 import { savePhoto } from './photos';
 import { nothingToRestore, type EntryTable, type Restore } from './restore';
 import { pushBackOverride } from '../domain/feeding';
-import type { Pet } from '../domain/types';
+import type { Pet, Photo } from '../domain/types';
 
 const at = (d: number, h = 18, m = 0) => new Date(2026, 10, d, h, m).toISOString();
 let pet: Pet;
+const readText = (b: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsText(b);
+  });
+
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(async () => {
   await resetDb();
@@ -95,6 +104,19 @@ describe('deleting an entry returns a restore (spec Part 1 §1.2)', () => {
     expect(await db.regurgitations.count()).toBe(2);
   });
 
+  it('restoring a feeding does not overwrite a newer push-back', async () => {
+    const meal = await logFeeding({
+      petId: pet.id, at: at(3), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate',
+      regurgitated: { foundAt: at(4, 7, 30), pushBackDays: 10 },
+    });
+    const restore = await deleteFeeding(meal.id);
+    const newer = pushBackOverride(new Date(at(9, 7, 30)), pet, 14);
+    await db.pets.update(pet.id, { nextFeedingOverride: newer });
+    await restore();
+    expect(await db.feedings.get(meal.id)).toEqual(meal);
+    expect((await getPet(pet.id))!.nextFeedingOverride).toBe(newer);
+  });
+
   it('a feeding restore does nothing once the pet is deleted', async () => {
     const meal = await logFeeding({
       petId: pet.id, at: at(3), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate',
@@ -117,5 +139,25 @@ describe('deleting an entry returns a restore (spec Part 1 §1.2)', () => {
     await restore();
     expect(await db.vetVisits.get(visit.id)).toEqual(visit);
     expect(await db.photos.get(photoId)).toEqual(photo);
+  });
+
+  it('restores vet photos from in-memory copies of their blobs', async () => {
+    // fake-indexeddb turns stored Blobs into plain objects, so hand back real ones from the read.
+    const photoId = await savePhoto({ blob: new Blob(['x']), thumbBlob: new Blob(['y']), width: 4, height: 3 });
+    const stored = (await db.photos.get(photoId))!;
+    const full = new Blob(['full-size'], { type: 'image/jpeg' });
+    const thumb = new Blob(['thumb'], { type: 'image/jpeg' });
+    const visit = await createVetVisit({ petId: pet.id, date: '2026-06-14', photoIds: [photoId] });
+    vi.spyOn(db.photos, 'bulkGet').mockResolvedValueOnce([{ ...stored, blob: full, thumbBlob: thumb }]);
+    const restore = await deleteVetVisit(visit.id);
+    const put = vi.spyOn(db.photos, 'bulkPut');
+    await restore();
+    const [rows] = put.mock.calls[0] as [Photo[]];
+    expect(rows[0].blob).not.toBe(full);
+    expect(rows[0].thumbBlob).not.toBe(thumb);
+    expect(await readText(rows[0].blob)).toBe('full-size');
+    expect(await readText(rows[0].thumbBlob)).toBe('thumb');
+    expect(rows[0].blob.type).toBe('image/jpeg');
+    expect(rows[0].blob.size).toBe(full.size);
   });
 });
