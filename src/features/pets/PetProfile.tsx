@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { parseISO } from 'date-fns';
 import { Card } from '../../ui/Card';
 import { Pill } from '../../ui/Pill';
@@ -21,6 +22,7 @@ import LogPoopSheet from '../poop/LogPoopSheet';
 import LogShedSheet from '../sheds/LogShedSheet';
 import DaySheet from '../day/DaySheet';
 import { useUnits } from '../settings/useUnits';
+import { activeShareFor, removeShareLocal, stoppedShareFor } from '../../db/shares';
 import { TONE } from './PetsHome';
 import './profile.css';
 
@@ -60,6 +62,10 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
   const [sheet, setSheet] = useState<QuickSheet | null>(null);
   const [day, setDay] = useState<string | null>(null);
   const heroUrl = usePhotoUrl(detail?.pet?.photoId, 'full');
+  const sharing = useLiveQuery(
+    async () => (id ? { active: await activeShareFor(id), stopped: await stoppedShareFor(id) } : undefined),
+    [id],
+  );
 
   if (!detail) return null;
   const { pet, feedings, regurgitations } = detail;
@@ -89,8 +95,10 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
       const d = new Date(year, m + delta, 1);
       return { year: d.getFullYear(), month: d.getMonth() };
     });
-  const chips = [SEX[pet.sex], pet.birthDate ? formatAge(pet.birthDate, now, pet.birthDateApprox) : '', ORIGIN[pet.origin]]
-    .filter(Boolean);
+  const chips = [
+    sharing?.active ? 'Shared' : '', SEX[pet.sex], pet.birthDate ? formatAge(pet.birthDate, now, pet.birthDateApprox) : '', ORIGIN[pet.origin],
+  ].filter(Boolean);
+  const stopped = sharing?.stopped;
   const tiles = husbandryTiles(husbandry, units, now);
   const size = sizeStats(husbandry.measurements, units);
   const close = () => setSheet(null);
@@ -100,7 +108,10 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
       <div className="hero" style={heroUrl ? { backgroundImage: `url(${heroUrl})` } : undefined}>
         <div className="topbar hero-top">
           <Link to="/">‹ Pets</Link>
-          <Link to={`/pets/${pet.id}/edit`}>Edit</Link>
+          <span className="hero-actions">
+            <Link to={`/pets/${pet.id}/share`}>Share</Link>
+            <Link to={`/pets/${pet.id}/edit`}>Edit</Link>
+          </span>
         </div>
         {!heroUrl && <span className="hero-emoji" aria-hidden="true">{speciesEmoji(pet.species)}</span>}
         <div className="hero-name">
@@ -113,6 +124,17 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
         <div className="chips" style={{ margin: '10px 0' }}>
           {chips.map((c) => <span key={c} className="chip">{c}</span>)}
         </div>
+      )}
+
+      {stopped && (
+        <Card role="status">
+          <div className="row">
+            <span className="grow">
+              {`${stopped.stoppedBy ? `${stopped.stoppedBy} stopped sharing ${pet.name}.` : `Sharing ${pet.name} has stopped.`} Your copy stays on this phone.`}
+            </span>
+            <button type="button" className="btn" onClick={() => void removeShareLocal(stopped.id)}>OK</button>
+          </div>
+        </Card>
       )}
 
       <Card>

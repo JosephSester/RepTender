@@ -12,6 +12,7 @@
   background-position: center;
 }
 .hero-top a { color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.hero-actions { display: flex; gap: 18px; }
 .hero-emoji {
   position: absolute;
   right: 24px;

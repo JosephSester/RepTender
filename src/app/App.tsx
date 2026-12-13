@@ -19,6 +19,7 @@ import AppBadge from '../features/schedule/AppBadge';
 import PushSync from '../features/push/PushSync';
 import NotificationOpen from '../features/push/NotificationOpen';
 import ShareSync from '../features/share/ShareSync';
+import ShareScreen from '../features/share/ShareScreen';
 import CrashTest from './CrashTest';
 
 export function AppRoutes() {
@@ -37,6 +38,7 @@ export function AppRoutes() {
         <Route path="pets/:id/care" element={<CareTasksScreen />} />
         <Route path="pets/:id/vet" element={<VetScreen />} />
         <Route path="pets/:id/notes" element={<NotesScreen />} />
+        <Route path="pets/:id/share" element={<ShareScreen />} />
         <Route path="schedule" element={<ScheduleScreen />} />
         <Route path="add" element={<AddScreen />} />
         <Route path="settings" element={<SettingsScreen />} />
