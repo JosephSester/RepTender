@@ -106,7 +106,7 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
       if (err instanceof ValidationError) {
         reply(400, { error: err.message });
       } else if (err instanceof HttpError) {
-        reply(err.status, { error: err.message }, { ...err.headers, ...(err.status === 413 ? { Connection: 'close' } : {}) });
+        reply(err.status, { error: err.message }, err.headers);
       } else {
         log(`request failed: ${err?.message ?? err}`);
         reply(500, { error: 'server error' });

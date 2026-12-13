@@ -12,6 +12,7 @@ function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const declared = Number(req.headers['content-length']);
     if (declared > limit) {
+      req.resume(); // read and drop the rest, so the answer isn't cut off by a reset while the client is still sending
       reject(new HttpError(413, 'body too large'));
       return;
     }
