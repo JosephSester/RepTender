@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format, parseISO } from 'date-fns';
-import type { PoopKind } from '../../domain/types';
+import type { Poop, PoopKind } from '../../domain/types';
 import { daysAfterMeal, formatMealGap, formatTypicalGap, POOP_KINDS, poopKindLabel, typicalGap } from '../../domain/poop';
 import { listFeedings } from '../../db/feedings';
 import { deletePoop, listPoops, logPoop } from '../../db/poops';
@@ -25,7 +25,7 @@ export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
     async () => (petId ? { poops: await listPoops(petId), feedings: await listFeedings(petId) } : undefined),
     [petId],
   );
-  const [adding, setAdding] = useState(false);
+  const [sheet, setSheet] = useState<Poop | 'new' | null>(null);
   const [kind, setKind] = useState<PoopKind>('normal');
   const [error, setError] = useState<string>();
   const [logging, setLogging] = useState(false);
@@ -57,7 +57,7 @@ export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
 
   return (
     <>
-      <SubScreenHeader pet={pet} title="Poop log" addLabel="Log poop" onAdd={() => setAdding(true)} />
+      <SubScreenHeader pet={pet} title="Poop log" addLabel="Log poop" onAdd={() => setSheet('new')} />
 
       <Card style={{ marginTop: 12 }}>
         {last ? (
@@ -98,6 +98,9 @@ export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
                 {p.notes && <div style={{ marginTop: 2 }}>{p.notes}</div>}
               </div>
               <Pill tone={KIND_TONE[p.kind]}>{poopKindLabel(p.kind)}</Pill>
+            </div>
+            <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end' }}>
+              <button type="button" className="btn" onClick={() => setSheet(p)}>Edit</button>
               <button type="button" className="btn btn-danger" onClick={() => deleteEntry('poop', () => deletePoop(p.id))}>
                 Delete
               </button>
@@ -106,7 +109,13 @@ export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
         );
       })}
 
-      <LogPoopSheet pet={pet} open={adding} onClose={() => setAdding(false)} now={now} />
+      <LogPoopSheet
+        pet={pet}
+        open={sheet !== null}
+        poop={sheet === 'new' || sheet === null ? undefined : sheet}
+        onClose={() => setSheet(null)}
+        now={now}
+      />
     </>
   );
 }

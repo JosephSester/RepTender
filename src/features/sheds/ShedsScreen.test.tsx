@@ -3,9 +3,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ShedsScreen from './ShedsScreen';
+import LogShedSheet from './LogShedSheet';
 import { resetDb } from '../../db/db';
 import { createPet, getPet } from '../../db/pets';
-import { listSheds, logShed } from '../../db/sheds';
+import { listSheds, logShed, markInBlue } from '../../db/sheds';
 import { renderAt } from '../../test/render';
 
 const now = new Date(2026, 10, 8, 9, 0);
@@ -142,6 +143,66 @@ describe('ShedsScreen', () => {
     expect(confirm).not.toHaveBeenCalled();
     await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
     await vi.waitFor(async () => expect(await listSheds(petId)).toHaveLength(3));
+  });
+
+  it('edits a shed: the sheet opens filled in; an emptied blue day is removed', async () => {
+    await threeSheds();
+    renderSheds();
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit shed' });
+    expect(within(sheet).getByLabelText('Shed date')).toHaveValue('2026-10-21');
+    expect(within(sheet).getByLabelText('Went into blue')).toHaveValue('2026-10-14');
+    expect(within(sheet).getByRole('radio', { name: 'Complete' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'Stuck' }));
+    fireEvent.change(within(sheet).getByLabelText('Shed date'), { target: { value: '2026-10-22' } });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Clear blue date' }));
+    await userEvent.type(within(sheet).getByLabelText('Notes'), 'Retained eye caps');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const sheds = await listSheds(petId);
+    expect(sheds).toHaveLength(3);
+    expect(sheds.at(-1)).toMatchObject({ date: '2026-10-22', quality: 'stuck', notes: 'Retained eye caps' });
+    expect(sheds.at(-1)!.inBlueDate).toBeUndefined();
+  });
+
+  it('a blue day after the edited shed date shows the save error', async () => {
+    await threeSheds();
+    renderSheds();
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit shed' });
+    fireEvent.change(within(sheet).getByLabelText('Shed date'), { target: { value: '2026-10-10' } });
+    expect(within(sheet).getByText(/The blue date is after the shed date/)).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('“In blue” must be on or before the shed date');
+    expect((await listSheds(petId)).at(-1)!.date).toBe('2026-10-21');
+  });
+
+  it('"Delete this entry" in the edit sheet deletes the shed, with Undo', async () => {
+    await threeSheds();
+    renderAt(`/pets/${petId}/sheds`);
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Edit shed' })).getByRole('button', { name: 'Delete this entry' }));
+    const toast = await screen.findByRole('status', { name: 'Shed deleted' });
+    expect(await listSheds(petId)).toHaveLength(2);
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listSheds(petId)).toHaveLength(3));
+  });
+
+  it('a starting date opens the log sheet on that day; a later blue mark is not pre-filled', async () => {
+    await markInBlue(petId, '2026-11-04');
+    const pet = (await getPet(petId))!;
+    const onClose = vi.fn();
+    render(<LogShedSheet pet={pet} open date="2026-10-30" now={now} onClose={onClose} />);
+    const sheet = screen.getByRole('dialog', { name: 'Log shed' });
+    expect(within(sheet).getByLabelText('Shed date')).toHaveValue('2026-10-30');
+    expect(within(sheet).getByLabelText('Went into blue')).toHaveValue('');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save shed' }));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await listSheds(petId))[0]).toMatchObject({ date: '2026-10-30', quality: 'complete' });
+    expect((await getPet(petId))!.inBlueSince).toBe('2026-11-04'); // a backfilled shed leaves the mark alone
   });
 
   it('is routed at /pets/:id/sheds', async () => {

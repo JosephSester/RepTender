@@ -3,8 +3,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PoopScreen from './PoopScreen';
+import LogPoopSheet from './LogPoopSheet';
 import { resetDb } from '../../db/db';
-import { createPet } from '../../db/pets';
+import { createPet, getPet } from '../../db/pets';
 import { logFeeding } from '../../db/feedings';
 import { listPoops, logPoop } from '../../db/poops';
 import { renderAt } from '../../test/render';
@@ -100,6 +101,53 @@ describe('PoopScreen', () => {
     expect(confirm).not.toHaveBeenCalled();
     await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
     await vi.waitFor(async () => expect(await listPoops(petId)).toHaveLength(2));
+  });
+
+  it('edits an entry: the sheet opens filled in, and the date and kind can change', async () => {
+    renderPoop();
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit poop' });
+    expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-06');
+    expect(within(sheet).getByLabelText('Time')).toHaveValue('08:00');
+    expect(within(sheet).getByRole('radio', { name: 'Normal' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(sheet).getByLabelText('Notes')).toHaveValue('Big one');
+    await userEvent.click(within(sheet).getByRole('radio', { name: 'Runny' }));
+    fireEvent.change(within(sheet).getByLabelText('Date'), { target: { value: '2026-11-05' } });
+    await userEvent.clear(within(sheet).getByLabelText('Notes'));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const poops = await listPoops(petId);
+    expect(poops).toHaveLength(2);
+    expect(poops.at(-1)).toMatchObject({ kind: 'runny', at: new Date(2026, 10, 5, 8, 0).toISOString() });
+    expect(poops.at(-1)!.notes).toBeUndefined();
+  });
+
+  it('"Delete this entry" in the edit sheet deletes it, with Undo', async () => {
+    renderAt(`/pets/${petId}/poop`);
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Edit poop' })).getByRole('button', { name: 'Delete this entry' }));
+    const toast = await screen.findByRole('status', { name: 'Poop deleted' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await listPoops(petId)).toHaveLength(1);
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listPoops(petId)).toHaveLength(2));
+  });
+
+  it('a starting date opens the log sheet on that day', async () => {
+    const pet = (await getPet(petId))!;
+    const onClose = vi.fn();
+    render(<LogPoopSheet pet={pet} open date="2026-10-30" now={now} onClose={onClose} />);
+    const sheet = screen.getByRole('dialog', { name: 'Log poop' });
+    expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-10-30');
+    expect(within(sheet).getByLabelText('Time')).toHaveValue('09:00');
+    expect(within(sheet).queryByRole('button', { name: 'Delete this entry' })).toBeNull();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save poop' }));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await listPoops(petId)).toContainEqual(
+      expect.objectContaining({ at: new Date(2026, 9, 30, 9, 0).toISOString(), kind: 'normal' }),
+    );
   });
 
   it('is routed at /pets/:id/poop', async () => {

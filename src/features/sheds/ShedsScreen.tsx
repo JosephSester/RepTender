@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { differenceInCalendarDays, format } from 'date-fns';
-import type { ShedQuality } from '../../domain/types';
+import type { Shed, ShedQuality } from '../../domain/types';
 import { dateKey, parseDateKey } from '../../domain/dates';
 import { predictNextShed, shedEtaLabel, shedQualityLabel } from '../../domain/sheds';
 import { clearInBlue, deleteShed, listSheds, markInBlue } from '../../db/sheds';
@@ -21,7 +21,7 @@ export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
   const now = useNow(fixedNow);
   const petId = pet?.id;
   const sheds = useLiveQuery(() => (petId ? listSheds(petId) : undefined), [petId]);
-  const [adding, setAdding] = useState(false);
+  const [sheet, setSheet] = useState<Shed | 'new' | null>(null);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -50,7 +50,7 @@ export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
 
   return (
     <>
-      <SubScreenHeader pet={pet} title="Sheds" addLabel="Log shed" onAdd={() => setAdding(true)} />
+      <SubScreenHeader pet={pet} title="Sheds" addLabel="Log shed" onAdd={() => setSheet('new')} />
 
       {prediction && (
         <Card style={{ marginTop: 12 }}>
@@ -104,6 +104,9 @@ export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
               {s.notes && <div style={{ marginTop: 2 }}>{s.notes}</div>}
             </div>
             <Pill tone={QUALITY_TONE[s.quality]}>{shedQualityLabel(s.quality)}</Pill>
+          </div>
+          <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn" onClick={() => setSheet(s)}>Edit</button>
             <button type="button" className="btn btn-danger" onClick={() => deleteEntry('shed', () => deleteShed(s.id))}>
               Delete
             </button>
@@ -111,7 +114,13 @@ export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
         </Card>
       ))}
 
-      <LogShedSheet pet={pet} open={adding} onClose={() => setAdding(false)} now={fixedNow} />
+      <LogShedSheet
+        pet={pet}
+        open={sheet !== null}
+        shed={sheet === 'new' || sheet === null ? undefined : sheet}
+        onClose={() => setSheet(null)}
+        now={fixedNow}
+      />
     </>
   );
 }
