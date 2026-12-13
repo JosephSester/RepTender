@@ -389,6 +389,7 @@
   color: var(--muted);
 }
 .cal-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.cal-legend .cal-dot { position: static; margin: 0 3px; color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .dot.is-ate { background: var(--moss); }
 .dot.is-refused { background: var(--late-bg); border: 1px solid var(--late-text); }

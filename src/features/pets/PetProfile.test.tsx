@@ -88,6 +88,12 @@ describe('PetProfile', () => {
     expect(screen.getByRole('button', { name: 'November 5' }).querySelector('.cal-dot')).toBeNull();
   });
 
+  it('explains the dot in the legend', async () => {
+    const p = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5 });
+    renderProfile(p.id);
+    expect(await screen.findByText('Other entries')).toBeInTheDocument();
+  });
+
   it('moves between months', async () => {
     const p = await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
     renderProfile(p.id);

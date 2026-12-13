@@ -80,7 +80,7 @@ export function MonthCalendar({
   );
 }
 
-export function CalendarLegend() {
+export function CalendarLegend({ showOtherEntries = false }: { showOtherEntries?: boolean }) {
   return (
     <div className="cal-legend">
       <span><i className="dot is-ate" />Ate</span>
@@ -88,6 +88,7 @@ export function CalendarLegend() {
       <span><i className="dot is-regurgitated" />Regurgitated</span>
       <span><i className="dot is-nextDue" />Next due</span>
       <span><i className="dot is-planned" />Planned</span>
+      {showOtherEntries && <span><i className="cal-dot" aria-hidden="true" />Other entries</span>}
     </div>
   );
 }

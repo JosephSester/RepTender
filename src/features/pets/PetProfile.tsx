@@ -141,7 +141,7 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
           onNext={() => shift(1)}
           onSelectDay={setDay}
         />
-        <CalendarLegend />
+        <CalendarLegend showOtherEntries />
         <div className="row cal-foot">
           <span className="grow muted">{`${plural(meals, 'meal')} · ${plural(refusals, 'refusal')} this month`}</span>
           <Link to={`/pets/${pet.id}/feedings`}>See all ›</Link>
