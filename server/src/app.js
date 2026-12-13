@@ -1,5 +1,7 @@
 import { isDeviceId, LIMITS, validateDevicePut, ValidationError } from './validate.js';
 import { upsertDevice } from './scheduler.js';
+import { HttpError, readJson } from './http.js';
+import { createShareRoutes } from './shareRoutes.js';
 
 /** A handful of phones use this service; the cap only stops a stranger from filling the disk. */
 export const MAX_DEVICES = 50;
@@ -11,58 +13,14 @@ export const TEST_NOTIFICATION = Object.freeze({
   tag: 'reptender-test',
 });
 
-class HttpError extends Error {
-  constructor(status, message, headers = {}) {
-    super(message);
-    this.status = status;
-    this.headers = headers;
-  }
-}
-
-/** The request body as text, refusing more than LIMITS.maxBodyBytes. */
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const declared = Number(req.headers['content-length']);
-    if (declared > LIMITS.maxBodyBytes) {
-      reject(new HttpError(413, 'body too large'));
-      return;
-    }
-    const chunks = [];
-    let size = 0;
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > LIMITS.maxBodyBytes) {
-        req.removeAllListeners('data');
-        req.resume();
-        reject(new HttpError(413, 'body too large'));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-}
-
-async function readJson(req) {
-  if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
-    throw new HttpError(415, 'send application/json');
-  }
-  const text = await readBody(req);
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new HttpError(400, 'body is not valid JSON');
-  }
-}
-
 const DEVICE_PATH = /^\/api\/devices\/([^/]+)(\/test)?$/;
 
 /**
  * The HTTP API (node:http request handler). Browsers may only call it from `allowedOrigins`;
- * requests without an Origin header (curl on the server) are allowed.
+ * requests without an Origin header (curl on the server) are allowed. `shares` (openShares) turns on the shared-pet routes.
  */
-export function createApp({ store, send, publicKey, allowedOrigins, now = Date.now, log = () => {} }) {
+export function createApp({ store, send, publicKey, allowedOrigins, now = Date.now, log = () => {}, shares, shareLimits }) {
+  const shareRoute = shares ? createShareRoutes({ shares, store, send, now, limits: shareLimits }) : undefined;
   return async function handle(req, res) {
     const origin = req.headers.origin;
     const allowed = typeof origin === 'string' && allowedOrigins.includes(origin);
@@ -88,7 +46,7 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
       if (req.method === 'OPTIONS') {
         reply(204, undefined, {
           'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE',
-          'Access-Control-Allow-Headers': 'Content-Type',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
           'Access-Control-Max-Age': '86400',
         });
         return;
@@ -99,6 +57,11 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
       }
       if (pathname === '/api/vapid-public-key' && req.method === 'GET') {
         reply(200, { publicKey });
+        return;
+      }
+      const shared = await shareRoute?.(req, pathname);
+      if (shared) {
+        reply(shared.status, shared.body, shared.headers);
         return;
       }
 
@@ -126,7 +89,7 @@ export function createApp({ store, send, publicKey, allowedOrigins, now = Date.n
       }
 
       if (req.method === 'PUT') {
-        const input = validateDevicePut(await readJson(req));
+        const input = validateDevicePut(await readJson(req, LIMITS.maxBodyBytes));
         if (!store.get(id) && store.size() >= MAX_DEVICES) throw new HttpError(503, 'too many devices');
         upsertDevice(store, id, input, now());
         await store.save();

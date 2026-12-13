@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import webpush from 'web-push';
 import { openStore } from './store.js';
+import { openShares } from './shares.js';
 import { createScheduler, TICK_MS } from './scheduler.js';
 import { createSender } from './push.js';
 import { createApp } from './app.js';
@@ -31,9 +32,10 @@ const allowedOrigins = (env.ALLOWED_ORIGINS || 'https://josephsester.github.io,h
   .filter(Boolean);
 
 const store = await openStore(path.join(dataDir, 'state.json'), log);
+const shares = await openShares(path.join(dataDir, 'shares'), { log });
 const send = createSender(webpush, { publicKey, privateKey, subject });
 const scheduler = createScheduler({ store, send, log });
-const handler = createApp({ store, send, publicKey, allowedOrigins, log });
+const handler = createApp({ store, send, publicKey, allowedOrigins, log, shares });
 const server = http.createServer((req, res) => {
   handler(req, res).catch((err) => {
     log(`request failed: ${err?.message ?? err}`);
@@ -53,7 +55,7 @@ server.keepAliveTimeout = 125_000;
 const tick = () => scheduler.tick().catch((err) => log(`tick failed: ${err?.message ?? err}`));
 const timer = setInterval(tick, TICK_MS);
 server.listen(port, host, () => {
-  log(`reptender-push listening on http://${host}:${port} (${store.size()} devices)`);
+  log(`reptender-push listening on http://${host}:${port} (${store.size()} devices, ${shares.count()} shares)`);
   void tick();
 });
 
