@@ -1,0 +1,184 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Blob as NodeBlob } from 'node:buffer';
+import { renderAt } from '../../test/render';
+import { db, resetDb } from '../../db/db';
+import { archivePet, createPet } from '../../db/pets';
+import { logFeeding } from '../../db/feedings';
+import { addNote } from '../../db/notes';
+import { savePhoto } from '../../db/photos';
+import { mockShareServer, type ShareServer } from '../../test/shareServer';
+import { normalizeInviteCode } from './joinActions';
+import { shareWorkIdle, syncShare } from './syncEngine';
+
+const ts = '2026-12-12T18:00:00.000Z';
+let server: ShareServer;
+
+beforeEach(async () => {
+  vi.stubGlobal('Blob', NodeBlob);
+  await resetDb();
+  server = mockShareServer();
+});
+
+afterEach(async () => {
+  cleanup();
+  await shareWorkIdle();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** Dad's phone shared Noodle (with one meal) and made a code. */
+function dadSharedNoodle() {
+  const created = server.createRemoteShare('Dad', 'Noodle');
+  const petId = 'dads-noodle';
+  const pet = { id: petId, name: 'Noodle', species: 'Corn Snake', sex: 'unknown', birthDateApprox: false, origin: 'unknown', feedingIntervalDays: 7, usualQuantity: 1, habitatTargets: {}, createdAt: ts, updatedAt: ts };
+  const meal = { id: 'meal-1', petId, at: ts, foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate', createdAt: ts, updatedAt: ts };
+  server.remoteSync(created.shareId, created.memberId, [
+    { table: 'pets', id: petId, row: pet },
+    { table: 'feedings', id: meal.id, row: meal },
+  ]);
+  return { ...created, petId, code: server.makeCode(created.shareId) };
+}
+
+async function findPet(code: string, name = 'Alex') {
+  const user = userEvent.setup();
+  renderAt('/join');
+  await user.type(await screen.findByLabelText('Invite code'), code);
+  await user.type(screen.getByLabelText('Your name'), name);
+  await user.click(screen.getByRole('button', { name: 'Find pet' }));
+  return user;
+}
+
+it('reads codes the way people type them', () => {
+  expect(normalizeInviteCode('nbk4-h7pq')).toBe('NBK4H7PQ');
+  expect(normalizeInviteCode(' NBK4 H7PQ ')).toBe('NBK4H7PQ');
+  expect(normalizeInviteCode('NBK4-H7P')).toBeUndefined();
+  expect(normalizeInviteCode('NBK4-H7P0')).toBeUndefined(); // 0 is never used
+});
+
+describe('joining as a new pet', () => {
+  it('finds the pet, then writes it with its history and opens it', async () => {
+    const dad = dadSharedNoodle();
+    const user = await findPet(dad.code.toLowerCase());
+    expect((await screen.findByText('Noodle')).parentElement).toHaveTextContent('Noodle · Corn Snake, shared by Dad');
+    expect(await db.pets.count()).toBe(0); // nothing written before Join
+    await user.click(screen.getByRole('button', { name: 'Join' }));
+    expect(await screen.findByRole('heading', { name: 'Noodle' })).toBeInTheDocument();
+    expect(await db.pets.get(dad.petId)).toMatchObject({ name: 'Noodle' });
+    expect(await db.feedings.get('meal-1')).toMatchObject({ foodItem: 'Pinky mouse' });
+    expect(await db.shares.get(dad.shareId)).toMatchObject({ role: 'member', myName: 'Alex', petId: dad.petId });
+    expect(await db.syncBase.get(`${dad.shareId}|feedings|meal-1`)).toMatchObject({ createdBy: dad.memberId });
+    expect(server.routeCalls('join')[0]!.body).toEqual({ code: dad.code.replace('-', ''), name: 'Alex' });
+  });
+
+  it('holds a sync base for every joined row, so the first round sends nothing back', async () => {
+    const dad = dadSharedNoodle();
+    const user = await findPet(dad.code);
+    await user.click(await screen.findByRole('button', { name: 'Join' }));
+    await screen.findByRole('heading', { name: 'Noodle' });
+    await shareWorkIdle();
+    expect((await db.syncBase.where('shareId').equals(dad.shareId).primaryKeys()).sort()).toEqual([
+      `${dad.shareId}|feedings|meal-1`,
+      `${dad.shareId}|pets|${dad.petId}`,
+    ]);
+    const before = server.routeCalls('sync').length;
+    expect(await syncShare(dad.shareId)).toBe('synced');
+    const rounds = server.routeCalls('sync').slice(before);
+    expect(rounds.length).toBeGreaterThan(0);
+    for (const call of rounds) expect((call.body as { changes: unknown[] }).changes).toEqual([]);
+  });
+
+  it('Cancel leaves the share again and writes nothing', async () => {
+    const dad = dadSharedNoodle();
+    const user = await findPet(dad.code);
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { name: 'My Reptiles' })).toBeInTheDocument();
+    expect(server.routeCalls('leave')).toHaveLength(1);
+    expect(server.shares.get(dad.shareId)!.members.size).toBe(1);
+    expect(await db.pets.count()).toBe(0);
+    expect(await db.shares.count()).toBe(0);
+  });
+});
+
+describe('joining in place of a pet already on this phone', () => {
+  it('replaces that pet’s records with Dad’s, keeps its photo, and warns first', async () => {
+    const dad = dadSharedNoodle();
+    const photoId = await savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 1, height: 1 });
+    const mine = await createPet({ name: 'Noods', species: 'Corn Snake', feedingIntervalDays: 7, photoId });
+    await logFeeding({ petId: mine.id, at: ts, foodItem: 'Rat', quantity: 1, outcome: 'ate' });
+    await addNote({ petId: mine.id, at: ts, text: 'mine' });
+    const user = await findPet(dad.code);
+    await user.click(await screen.findByRole('radio', { name: "Yes, it's my Noods" }));
+    expect(screen.getByRole('note')).toHaveTextContent("Your Noods's records on this phone will be replaced by Dad's. Your pet photo stays.");
+    expect(screen.getByRole('button', { name: 'Export backup' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Join' }));
+    expect(await screen.findByRole('heading', { name: 'Noodle' })).toBeInTheDocument();
+    expect(await db.pets.get(mine.id)).toBeUndefined();
+    expect(await db.pets.get(dad.petId)).toMatchObject({ name: 'Noodle', photoId });
+    expect(await db.photos.get(photoId)).toBeDefined();
+    expect(await db.notes.count()).toBe(0);
+    expect((await db.feedings.toArray()).map((f) => f.id)).toEqual(['meal-1']);
+  });
+
+  it('pre-selects a pet with the same name and leaves out archived pets', async () => {
+    const dad = dadSharedNoodle();
+    const mine = await createPet({ name: ' noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    const old = await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
+    await archivePet(old.id);
+    await findPet(dad.code);
+    const radios = await screen.findAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['No, add it as a new pet', "Yes, it's my noodle"]);
+    expect(radios[1]).toBeChecked();
+    expect(screen.getByRole('note')).toHaveTextContent('Make a backup first if you want to keep a copy.');
+    expect(mine.id).not.toBe(dad.petId);
+  });
+
+  it('joining the same pet again (after it was stopped) can only replace that pet', async () => {
+    const dad = dadSharedNoodle();
+    await db.pets.add({ ...(server.row(dad.shareId, 'pets', dad.petId) as object), id: dad.petId } as never);
+    await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
+    await findPet(dad.code);
+    const radios = await screen.findAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(["Yes, it's my Noodle"]);
+    expect(radios[0]).toBeChecked();
+  });
+});
+
+describe('errors', () => {
+  it('explains a wrong code, too many tries, a full share and no internet', async () => {
+    const dad = dadSharedNoodle();
+    const user = await findPet('NBK4-H7PQ');
+    expect(await screen.findByRole('alert')).toHaveTextContent("That code didn't work. Check it, or ask for a new code (each code works once, for 24 hours).");
+    const field = screen.getByLabelText('Invite code');
+    const retry = async (status: number) => {
+      server.fail.join = status;
+      await user.clear(field);
+      await user.type(field, dad.code);
+      await user.click(screen.getByRole('button', { name: 'Find pet' }));
+    };
+    await retry(429);
+    expect(await screen.findByText('Too many wrong codes. Wait 10 minutes, then try again.')).toBeInTheDocument();
+    await retry(409);
+    expect(await screen.findByText('This pet is already shared with 8 phones.')).toBeInTheDocument();
+    await retry(0);
+    expect(await screen.findByText(/Couldn't reach the RepTender server/)).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, 'abc');
+    server.fail.join = undefined;
+    await user.click(screen.getByRole('button', { name: 'Find pet' }));
+    expect(await screen.findByText('Enter the 8-character code, like NBK4-H7PQ.')).toBeInTheDocument();
+    expect(await db.pets.count()).toBe(0);
+  });
+});
+
+describe('pets home', () => {
+  it('links to Join a shared pet and marks shared pets', async () => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    renderAt('/');
+    expect(await screen.findByRole('link', { name: 'Join a shared pet' })).toHaveAttribute('href', '/join');
+    expect(screen.queryByText('Shared')).not.toBeInTheDocument();
+    await db.shares.add({ id: 'a'.repeat(32), petId: noodle.id, memberId: 'm'.repeat(32), token: 't'.repeat(43), role: 'owner', myName: 'Dad', lastSeq: 0, members: [], names: {} });
+    expect(await screen.findByText('Shared')).toBeInTheDocument();
+  });
+});

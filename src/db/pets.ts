@@ -71,8 +71,11 @@ export async function unarchivePet(id: string): Promise<void> {
   if (!changed) throw new Error(`Pet ${id} not found`);
 }
 
-/** Deletes the pet and everything that belongs to it, including photos. "All pets" care tasks stay. */
-export async function deletePet(id: string): Promise<void> {
+/**
+ * Deletes the pet and everything that belongs to it, including photos ("keepPhoto" keeps the pet's own photo, for
+ * joining a shared pet in its place). "All pets" care tasks stay.
+ */
+export async function deletePet(id: string, { keepPhoto = false }: { keepPhoto?: boolean } = {}): Promise<void> {
   await db.transaction(
     'rw',
     [
@@ -93,7 +96,7 @@ export async function deletePet(id: string): Promise<void> {
       await db.vetVisits.where('petId').equals(id).delete();
       if (taskIds.length > 0) await db.careCompletions.where('taskId').anyOf(taskIds).delete();
       await db.careTasks.bulkDelete(taskIds);
-      const photoIds = [pet?.photoId, ...visits.flatMap((v) => v.photoIds)].filter((p): p is string => !!p);
+      const photoIds = [keepPhoto ? undefined : pet?.photoId, ...visits.flatMap((v) => v.photoIds)].filter((p): p is string => !!p);
       await db.photos.bulkDelete(photoIds);
       await db.pets.delete(id);
     },

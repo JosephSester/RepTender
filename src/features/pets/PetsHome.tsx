@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format, parseISO } from 'date-fns';
 import { listArchivedPets, unarchivePet } from '../../db/pets';
+import { listShares } from '../../db/shares';
 import { Card } from '../../ui/Card';
 import { Pill, type PillTone } from '../../ui/Pill';
 import { PetAvatar } from '../../ui/PetAvatar';
 import { useNow } from '../../ui/useNow';
 import LogFeedingSheet from '../feedings/LogFeedingSheet';
 import { usePetSummaries, type PetSummary } from './usePetSummaries';
+import '../share/share.css';
 
 export const TONE: Record<PetSummary['status'], PillTone> = { late: 'late', today: 'due', soon: 'ok' };
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -23,6 +25,7 @@ export default function PetsHome({ now: fixedNow }: { now?: Date }) {
   const now = useNow(fixedNow);
   const summaries = usePetSummaries(now);
   const archived = useLiveQuery(() => listArchivedPets(), []);
+  const sharedIds = useLiveQuery(async () => new Set((await listShares()).map((s) => s.petId)), []);
   const [logFor, setLogFor] = useState<PetSummary | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   if (!summaries) return null;
@@ -77,7 +80,10 @@ export default function PetsHome({ now: fixedNow }: { now?: Date }) {
             <div className="row">
               <PetAvatar photoId={s.pet.photoId} species={s.pet.species} />
               <div className="grow">
-                <h3 style={{ margin: 0, fontSize: 16 }}>{s.pet.name}</h3>
+                <h3 style={{ margin: 0, fontSize: 16 }}>
+                  {s.pet.name}
+                  {sharedIds?.has(s.pet.id) && <span className="chip author-chip">Shared</span>}
+                </h3>
                 <div className="muted">{[s.pet.species, s.pet.morph].filter(Boolean).join(' · ')}</div>
                 <div className={`bar ${s.status === 'late' ? 'late' : s.status === 'today' ? 'due' : ''}`}>
                   <i style={{ width: `${Math.round(s.progress * 100)}%` }} />
@@ -94,6 +100,10 @@ export default function PetsHome({ now: fixedNow }: { now?: Date }) {
           + Add reptile
         </Link>
       )}
+
+      <Link className="btn-ghost" style={{ textAlign: 'center', textDecoration: 'none', marginTop: 8 }} to="/join">
+        Join a shared pet
+      </Link>
 
       {archived && archived.length > 0 && (
         <>

@@ -1,0 +1,90 @@
+import { db } from '../../db/db';
+import { deletePet } from '../../db/pets';
+import { applyRecords, shareTables } from '../../db/shares';
+import { validRow } from '../../db/backupSchema';
+import { isShareableId, withLocalFields } from '../../domain/shareRows';
+import type { Share } from '../../domain/types';
+import { joinShare, leaveShare, ShareApiError, type Joined } from '../../lib/shareApi';
+import { checkName, ShareError } from './shareActions';
+import { exclusive, pull, pushDeviceForShares, type Pulled } from './syncEngine';
+
+/** A pet found with a code: this phone is already a member on the server, nothing is written here yet. */
+export interface PendingJoin extends Joined {
+  myName: string;
+  /** The shared pet's id (the owner's). */
+  petId: string;
+  pulled: Pulled;
+}
+
+const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/;
+
+/** "nbk4 h7pq" → "NBK4H7PQ", or undefined when it can't be a code (same rules as the server). */
+export function normalizeInviteCode(input: string): string | undefined {
+  const code = input.replace(/[\s-]/g, '').toUpperCase();
+  return CODE.test(code) ? code : undefined;
+}
+
+function joinError(err: unknown): unknown {
+  if (!(err instanceof ShareApiError)) return err;
+  if (err.status === 404) return new ShareError("That code didn't work. Check it, or ask for a new code (each code works once, for 24 hours).");
+  if (err.status === 429) return new ShareError('Too many wrong codes. Wait 10 minutes, then try again.');
+  if (err.status === 409) return new ShareError('This pet is already shared with 8 phones.');
+  return err;
+}
+
+/** Find pet (spec §2.1): joins with the code and downloads the pet and its history, without writing anything yet. */
+export async function findSharedPet(codeInput: string, name: string): Promise<PendingJoin> {
+  const myName = checkName(name);
+  const code = normalizeInviteCode(codeInput);
+  if (!code) throw new ShareError('Enter the 8-character code, like NBK4-H7PQ.');
+  const pushDeviceId = await pushDeviceForShares();
+  let joined: Joined;
+  try {
+    joined = await joinShare({ code, name: myName, ...(pushDeviceId ? { pushDeviceId } : {}) });
+  } catch (err) {
+    throw joinError(err);
+  }
+  try {
+    const pulled = await pull(joined.shareId, joined.token, { since: 0, changes: [], pushDeviceId });
+    const pet = pulled.records.find((r) => r.table === 'pets' && r.row !== null && isShareableId(r.id) && validRow('pets', withLocalFields('pets', r.row, undefined)));
+    if (!pet) {
+      throw new ShareError(`${joined.ownerName}'s phone hasn't sent ${joined.petName} yet. Ask ${joined.ownerName} to open RepTender, then use a new code.`);
+    }
+    return { ...joined, myName, petId: pet.id, pulled };
+  } catch (err) {
+    await leaveShare(joined.shareId, joined.token).catch(() => {});
+    throw err;
+  }
+}
+
+/** Cancel after Find pet: this phone leaves the share again (best effort). */
+export const cancelJoin = (pending: PendingJoin): Promise<void> => exclusive(() => leaveShare(pending.shareId, pending.token).catch(() => {}));
+
+/**
+ * Join (spec §2.4): writes the shared pet with the owner's ids and its history. With `replacePetId`, that local pet's
+ * records are deleted first (the owner's data wins) and its photo becomes the shared pet's photo. Returns the pet id.
+ */
+export function completeJoin(pending: PendingJoin, replacePetId?: string): Promise<string> {
+  return exclusive(async () => {
+    const share: Share = {
+      id: pending.shareId, petId: pending.petId, memberId: pending.memberId, token: pending.token, role: 'member', myName: pending.myName,
+      lastSeq: 0, members: pending.pulled.members, names: {},
+    };
+    await db.transaction('rw', shareTables(), async () => {
+      if (replacePetId !== pending.petId && (await db.pets.get(pending.petId))) {
+        throw new ShareError(`This phone already has a copy of ${pending.petName}. Choose it under "Is this one of your pets?".`);
+      }
+      let photoId: string | undefined;
+      if (replacePetId) {
+        photoId = (await db.pets.get(replacePetId))?.photoId;
+        await deletePet(replacePetId, { keepPhoto: true });
+        await db.shares.where('petId').equals(replacePetId).delete();
+      }
+      await db.shares.where('petId').equals(pending.petId).delete(); // an old "stopped" note
+      await db.shares.add(share);
+      await applyRecords(share.id, pending.pulled.records, null, { lastSeq: pending.pulled.seq, members: pending.pulled.members });
+      if (photoId && (await db.pets.get(pending.petId))) await db.pets.update(pending.petId, { photoId });
+    });
+    return pending.petId;
+  });
+}
