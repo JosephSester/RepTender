@@ -129,6 +129,21 @@ describe('sending', () => {
     expect(lastSync().changes.map((c) => c.id)).toEqual([noodle.id]);
   });
 
+  it('never sends or announces a row this phone itself would refuse, in any round', async () => {
+    await updateSettings({ pushEnabled: true, pushDeviceId: DEVICE });
+    await db.feedings.add({ id: 'bad-meal', petId: noodle.id, at: ts, foodItem: 'Pinky mouse', quantity: 1, outcome: 'bogus', createdAt: ts, updatedAt: ts } as never);
+    const { shareId } = await shareAsOwner();
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(await syncShare(shareId)).toBe('synced');
+    for (const call of server.routeCalls('sync')) {
+      const body = call.body as { changes: { id: string }[]; notices?: unknown[] };
+      expect(body.changes.map((c) => c.id)).not.toContain('bad-meal');
+      expect(body.notices).toBeUndefined();
+    }
+    expect(server.notices).toEqual([]);
+    expect(await pendingSignature()).toBe('');
+  });
+
   it('splits more than 500 changes over several requests and applies the last answer', async () => {
     await db.poops.bulkAdd(Array.from({ length: MAX_BATCH_CHANGES + 20 }, (_, i) => ({ id: `p${i}`, petId: noodle.id, at: ts, kind: 'normal' as const, createdAt: ts, updatedAt: ts })));
     const { shareId } = await shareAsOwner();

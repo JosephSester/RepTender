@@ -63,6 +63,7 @@ export async function readSharedRows(petId: string): Promise<Map<string, LocalRo
   const add = (table: SharedTable, rows: Row[]) => {
     for (const row of rows) {
       if (!isShareableId(row.id)) continue; // an id the server would refuse (odd old backup): stays on this phone
+      if (!validRow(table, row)) continue; // this phone's own check would refuse the server's echo of it: it would be re-sent and re-announced every round
       const json = sharedJson(table, row);
       if (byteLength(json) > MAX_ROW_BYTES) continue; // too big for the server: stays on this phone
       out.set(rowKey(table, row.id), { table, id: row.id, row, json });
