@@ -16,6 +16,10 @@
   /* Plan 5: above an open sheet (.sheet-backdrop is 50), so Undo works while the Day sheet is open. */
   z-index: 60;
 }
+/* While a toast is showing, open sheets get room to scroll their last row clear of it. */
+.shell:has(> .toast) .sheet {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 150px);
+}
 .toast-sub {
   font-size: 13px;
 }
