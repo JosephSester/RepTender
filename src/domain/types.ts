@@ -178,3 +178,46 @@ export interface Settings {
   /** Notifications are turned on for this phone. Never in a backup. */
   pushEnabled?: boolean;
 }
+
+export type ShareRole = 'owner' | 'member';
+
+export interface ShareMember {
+  id: string;
+  name: string;
+  role: ShareRole;
+}
+
+/** This phone's membership of a shared pet (Plan 6). Holds the member token: never in a backup. */
+export interface Share {
+  /** The share's id on the server: 32 hex digits. */
+  id: string;
+  petId: string;
+  memberId: string;
+  /** The secret the server knows this phone by (43 characters). */
+  token: string;
+  role: ShareRole;
+  myName: string;
+  /** The server's seq this phone has seen everything up to. */
+  lastSeq: number;
+  members: ShareMember[];
+  /** Every member name seen, also of phones that left, by member id (for the author chips). */
+  names: Record<string, string>;
+  syncedAt?: string;
+  /** Why the last sync failed (cleared by the next good one). */
+  error?: string;
+  /** Another phone stopped sharing: the profile shows a note until it is dismissed, then the row is deleted. */
+  stoppedAt?: string;
+  /** The name of the phone that stopped sharing, when it wasn't this one. */
+  stoppedBy?: string;
+}
+
+/** A shared row as last agreed with the server (Plan 6). Never in a backup. */
+export interface SyncBase {
+  /** "<shareId>|<table>|<id>" */
+  key: string;
+  shareId: string;
+  /** The row's shared form as canonical JSON, or null for a deleted row. */
+  json: string | null;
+  /** The member id of the phone that first logged it. */
+  createdBy?: string;
+}

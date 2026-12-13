@@ -1,11 +1,11 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type {
   CareCompletion, CareTask, Feeding, FoodItem, HabitatReading, Measurement, Note, Pet, Photo, Poop,
-  Regurgitation, Settings, Shed, VetVisit,
+  Regurgitation, Settings, Share, Shed, SyncBase, VetVisit,
 } from '../domain/types';
 import { newId, nowIso } from './ids';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const DEFAULT_FOOD_ITEMS = [
   'Pinky mouse', 'Fuzzy mouse', 'Hopper mouse', 'Adult mouse', 'Rat pup',
@@ -31,6 +31,8 @@ export class RepTenderDB extends Dexie {
   careCompletions!: EntityTable<CareCompletion, 'id'>;
   vetVisits!: EntityTable<VetVisit, 'id'>;
   notes!: EntityTable<Note, 'id'>;
+  shares!: EntityTable<Share, 'id'>;
+  syncBase!: EntityTable<SyncBase, 'key'>;
 
   constructor(name = 'reptender') {
     super(name);
@@ -61,6 +63,11 @@ export class RepTenderDB extends Dexie {
           if (!pet.habitatTargets) pet.habitatTargets = {};
         });
       });
+    // Plan 6: shared pets. Two new tables only; every existing table and row stays as it is.
+    this.version(3).stores({
+      shares: 'id, petId',
+      syncBase: 'key, shareId',
+    });
     this.on('populate', (tx) => {
       const ts = nowIso();
       tx.table('foodItems').bulkAdd(

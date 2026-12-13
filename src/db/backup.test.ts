@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Blob as NodeBlob } from 'node:buffer';
-import { db, resetDb, SCHEMA_VERSION } from './db';
+import { db, resetDb } from './db';
 import { createPet, getPet } from './pets';
 import { savePhoto, getPhoto } from './photos';
 import { logFeeding } from './feedings';
@@ -10,10 +10,10 @@ import { completeCareTask, createCareTask } from './care';
 import { createVetVisit } from './vetVisits';
 import { getSettings } from './settings';
 import {
-  backupFileName, buildBackup, createBackup, createBackupFile, markBackedUp, parseBackup, readAllTables, restoreBackup,
-  summarizeBackup, summaryText, type BackupJson,
+  BACKUP_SCHEMA_VERSION, backupFileName, buildBackup, createBackup, createBackupFile, markBackedUp, parseBackup, readAllTables,
+  restoreBackup, summarizeBackup, summaryText, type BackupJson,
 } from './backup';
-import { BackupError, TABLE_NAMES } from './backupSchema';
+import { BackupError, DEVICE_ONLY_TABLES, TABLE_NAMES } from './backupSchema';
 import { loadSampleData } from '../dev/sampleData';
 
 const now = new Date(2026, 10, 8, 9, 0);
@@ -51,7 +51,7 @@ describe('export (spec §9)', () => {
   it('writes every table, with photos as base64 data URLs', async () => {
     const { photoId } = await seed();
     const backup = await createBackup(now);
-    expect(backup).toMatchObject({ app: 'RepTender', schemaVersion: SCHEMA_VERSION, exportedAt: now.toISOString() });
+    expect(backup).toMatchObject({ app: 'RepTender', schemaVersion: BACKUP_SCHEMA_VERSION, exportedAt: now.toISOString() });
     expect(Object.keys(backup.tables).sort()).toEqual([...TABLE_NAMES].sort());
     const stored = backup.tables.photos.find((p) => p.id === photoId)!;
     expect(stored.blob).toBe('data:image/jpeg;base64,/9j/4AECAw==');
@@ -67,7 +67,7 @@ describe('export (spec §9)', () => {
     expect(skippedPhotos).toBe(0);
     expect(file.name).toBe('reptender-backup-2026-11-08.json');
     expect(file.type).toBe('application/json');
-    expect(JSON.parse(await file.text())).toMatchObject({ app: 'RepTender', schemaVersion: SCHEMA_VERSION });
+    expect(JSON.parse(await file.text())).toMatchObject({ app: 'RepTender', schemaVersion: BACKUP_SCHEMA_VERSION });
     expect((await getSettings()).lastBackupAt).toBeUndefined(); // only after the file was handed over
     await markBackedUp(now);
     expect((await getSettings()).lastBackupAt).toBe(now.toISOString());
@@ -237,7 +237,7 @@ describe('invalid backups are rejected with a clear message (spec §9)', () => {
 
   const cases: [string, (b: BackupJson) => unknown, string][] = [
     ['another app', (b) => ({ ...b, app: 'SnakeKeeper' }), "isn't a RepTender backup"],
-    ['a newer schema', (b) => ({ ...b, schemaVersion: SCHEMA_VERSION + 1 }), 'newer version of RepTender'],
+    ['a newer schema', (b) => ({ ...b, schemaVersion: BACKUP_SCHEMA_VERSION + 1 }), 'newer version of RepTender'],
     ['an unknown schema', (b) => ({ ...b, schemaVersion: 0 }), 'unknown schema version'],
     ['a bad export date', (b) => ({ ...b, exportedAt: 'soon' }), 'no valid export date'],
     ['a missing table', (b) => ({ ...b, tables: { ...b.tables, feedings: undefined } }), 'missing the feedings table'],
@@ -269,7 +269,7 @@ describe('invalid backups are rejected with a clear message (spec §9)', () => {
 
 describe('hardening', () => {
   it('knows every Dexie table, so a new table cannot be skipped by export and wiped by restore', () => {
-    expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES].sort());
+    expect(db.tables.map((t) => t.name).sort()).toEqual([...TABLE_NAMES, ...DEVICE_ONLY_TABLES].sort());
   });
 
   it('reads null inside nested objects as "not set" and stores no nulls', async () => {

@@ -2,11 +2,17 @@ import { isValid, parseISO } from 'date-fns';
 import type { Pet, Photo } from '../domain/types';
 import { dateKey } from '../domain/dates';
 import { blobToDataUrl, dataUrlToBlob, IMPORTABLE_IMAGE_TYPE } from '../lib/base64';
-import { db, DEFAULT_SETTINGS, SCHEMA_VERSION } from './db';
+import { db, DEFAULT_SETTINGS } from './db';
 import { deviceSettings, updateSettings, withoutDeviceSettings } from './settings';
 import { BackupError, TABLE_NAMES, validateTables, type BackupTables, type TableName } from './backupSchema';
 
 export const BACKUP_APP = 'RepTender';
+
+/**
+ * The backup file's format version. Dexie schema version 3 only added the share tables, which are never in a backup,
+ * so files stay at version 2 (and a phone still on the previous app version can import them).
+ */
+export const BACKUP_SCHEMA_VERSION = 2;
 
 export type PhotoJson = Omit<Photo, 'blob' | 'thumbBlob'> & { blob: string; thumbBlob: string };
 
@@ -111,7 +117,7 @@ export async function buildBackup(now: Date = new Date()): Promise<BackupResult>
   return {
     backup: {
       app: BACKUP_APP,
-      schemaVersion: SCHEMA_VERSION,
+      schemaVersion: BACKUP_SCHEMA_VERSION,
       exportedAt: now.toISOString(),
       tables: { ...kept, settings: kept.settings.map(withoutDeviceSettings), photos },
     },
@@ -150,7 +156,7 @@ export function parseBackup(text: string): ParsedBackup {
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
     throw new BackupError('This backup has an unknown schema version.');
   }
-  if (version > SCHEMA_VERSION) {
+  if (version > BACKUP_SCHEMA_VERSION) {
     throw new BackupError('This backup comes from a newer version of RepTender. Update the app, then import it again.');
   }
   if (typeof json.exportedAt !== 'string' || !isValid(parseISO(json.exportedAt))) {

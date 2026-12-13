@@ -63,9 +63,60 @@ describe('schema version 2', () => {
     expect(db.verno).toBe(SCHEMA_VERSION);
     expect(db.tables.map((t) => t.name).sort()).toEqual([
       'careCompletions', 'careTasks', 'feedings', 'foodItems', 'habitatReadings', 'measurements',
-      'notes', 'pets', 'photos', 'poops', 'regurgitations', 'settings', 'sheds', 'vetVisits',
+      'notes', 'pets', 'photos', 'poops', 'regurgitations', 'settings', 'shares', 'sheds', 'syncBase', 'vetVisits',
     ]);
     expect(await db.foodItems.count()).toBe(11);
+  });
+});
+
+describe('schema version 3 (Plan 6: shared pets)', () => {
+  const V2_DB = 'reptender-upgrade-v2-test';
+  const V2_STORES = {
+    ...V1_STORES,
+    sheds: 'id, petId, [petId+date]',
+    poops: 'id, petId, [petId+at]',
+    measurements: 'id, petId, [petId+date]',
+    habitatReadings: 'id, petId, [petId+at]',
+    careTasks: 'id, petId',
+    careCompletions: 'id, taskId, [taskId+at]',
+    vetVisits: 'id, petId, [petId+date]',
+    notes: 'id, petId, [petId+at]',
+  };
+
+  afterEach(async () => {
+    await Dexie.delete(V2_DB);
+  });
+
+  it('upgrades a version 2 database: every row stays, the share tables start empty', async () => {
+    const ts = '2026-12-01T12:00:00.000Z';
+    const v2 = new Dexie(V2_DB);
+    v2.version(1).stores(V1_STORES);
+    v2.version(2).stores(V2_STORES);
+    await v2.table('pets').add({
+      id: 'p1', name: 'Noodle', species: 'Corn Snake', sex: 'female', origin: 'captive_bred', birthDateApprox: false,
+      feedingIntervalDays: 5, usualQuantity: 1, habitatTargets: { warmMinC: 30 }, photoId: 'ph1', createdAt: ts, updatedAt: ts,
+    });
+    await v2.table('feedings').add({ id: 'f1', petId: 'p1', at: ts, foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate', createdAt: ts, updatedAt: ts });
+    await v2.table('sheds').add({ id: 's1', petId: 'p1', date: '2026-11-30', quality: 'complete', createdAt: ts, updatedAt: ts });
+    await v2.table('notes').add({ id: 'n1', petId: 'p1', at: ts, text: 'Shed soon', createdAt: ts, updatedAt: ts });
+    await v2.table('settings').add({ id: 'settings', theme: 'dark', tempUnit: 'C', weightUnit: 'g', lengthUnit: 'cm', pushEnabled: true, pushDeviceId: 'd'.repeat(32) });
+    v2.close();
+
+    const v3 = new RepTenderDB(V2_DB);
+    await v3.open();
+    expect(v3.verno).toBe(3);
+    expect(await v3.pets.get('p1')).toMatchObject({ name: 'Noodle', photoId: 'ph1', habitatTargets: { warmMinC: 30 } });
+    expect(await v3.feedings.get('f1')).toMatchObject({ outcome: 'ate' });
+    expect(await v3.sheds.get('s1')).toMatchObject({ quality: 'complete' });
+    expect(await v3.notes.get('n1')).toMatchObject({ text: 'Shed soon' });
+    expect(await v3.settings.get('settings')).toMatchObject({ theme: 'dark', pushEnabled: true });
+    expect(await v3.shares.count()).toBe(0);
+    expect(await v3.syncBase.count()).toBe(0);
+    await v3.shares.add({ id: 's'.repeat(32), petId: 'p1', memberId: 'm'.repeat(32), token: 't'.repeat(43), role: 'owner', myName: 'Dad', lastSeq: 0, members: [], names: {} });
+    await v3.syncBase.add({ key: `${'s'.repeat(32)}|feedings|f1`, shareId: 's'.repeat(32), json: '{}' });
+    expect(await v3.shares.where('petId').equals('p1').count()).toBe(1);
+    expect(await v3.syncBase.where('shareId').equals('s'.repeat(32)).count()).toBe(1);
+    v3.close();
   });
 });
 

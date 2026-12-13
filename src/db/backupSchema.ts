@@ -32,11 +32,17 @@ export interface BackupTables {
 
 export type TableName = keyof BackupTables;
 
-/** Every Dexie table (schema version 2). */
+/**
+ * Every table a backup holds: all Dexie tables except `shares` and `syncBase` (schema version 3), which hold this phone's
+ * share tokens and are never exported. A restore clears them (the phone stops sharing).
+ */
 export const TABLE_NAMES: readonly TableName[] = [
   'pets', 'feedings', 'regurgitations', 'photos', 'foodItems', 'settings', 'sheds', 'poops',
   'measurements', 'habitatReadings', 'careTasks', 'careCompletions', 'vetVisits', 'notes',
 ];
+
+/** The Dexie tables that belong to this phone only and are never in a backup (Plan 6). */
+export const DEVICE_ONLY_TABLES = ['shares', 'syncBase'] as const;
 
 /** The tables a schema version 1 (Plan 1) backup has. */
 export const V1_TABLE_NAMES: readonly TableName[] = ['pets', 'feedings', 'regurgitations', 'photos', 'foodItems', 'settings'];
@@ -163,23 +169,44 @@ const fail = (table: string, row: number, message: string): never => {
   throw new BackupError(`Row ${row + 1} of ${table}${message}`);
 };
 
+/** What is wrong with `row` as a record of the table (the end of an error message), or undefined when it is valid. */
+function rowProblem(spec: TableSpec, row: unknown): string | undefined {
+  if (!isObject(row)) return ' is not a record.';
+  for (const [key, field] of Object.entries(spec.fields)) {
+    if (!fieldOk(row[key], field)) return `: "${key}" is missing or not valid.`;
+  }
+  if (spec.atLeastOne && spec.atLeastOne.every((k) => row[k] === undefined || row[k] === null)) {
+    return ` needs at least one of ${spec.atLeastOne.join(', ')}.`;
+  }
+  return undefined;
+}
+
 /** Checks one table's rows and returns them with null optional fields removed. */
 function checkRows(name: TableName, rows: unknown[]): Record<string, unknown>[] {
   const spec = SPECS[name];
   const ids = new Set<string>();
   return rows.map((row, i) => {
-    if (!isObject(row)) return fail(name, i, ' is not a record.');
-    for (const [key, field] of Object.entries(spec.fields)) {
-      if (!fieldOk(row[key], field)) fail(name, i, `: "${key}" is missing or not valid.`);
-    }
-    if (spec.atLeastOne && spec.atLeastOne.every((k) => row[k] === undefined || row[k] === null)) {
-      fail(name, i, ` needs at least one of ${spec.atLeastOne.join(', ')}.`);
-    }
-    const id = String(row.id);
+    const problem = rowProblem(spec, row);
+    if (problem) fail(name, i, problem);
+    const record = row as Record<string, unknown>;
+    const id = String(record.id);
     if (ids.has(id)) fail(name, i, ': "id" is used twice.');
     ids.add(id);
-    return cleanFields(row, spec.fields);
+    return cleanFields(record, spec.fields);
   });
+}
+
+/**
+ * One row checked by the same rules as a backup row (field types, required fields, "at least one of"), returned with
+ * null and unknown fields removed; undefined when it isn't valid. Used for rows that arrive from another phone.
+ */
+export function validRow(name: TableName, row: unknown): Record<string, unknown> | undefined {
+  const spec = SPECS[name];
+  if (rowProblem(spec, row) !== undefined) return undefined;
+  const source = row as Record<string, unknown>;
+  const known: Record<string, unknown> = {};
+  for (const key of Object.keys(spec.fields)) if (key in source) known[key] = source[key];
+  return cleanFields(known, spec.fields);
 }
 
 /** Spec §9: "references that point to real records". */
