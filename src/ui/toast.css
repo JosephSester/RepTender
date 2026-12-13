@@ -13,7 +13,8 @@
   border-radius: 16px;
   padding: 8px 4px 8px 14px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-  z-index: 30;
+  /* Plan 5: above an open sheet (.sheet-backdrop is 50), so Undo works while the Day sheet is open. */
+  z-index: 60;
 }
 .toast-sub {
   font-size: 13px;

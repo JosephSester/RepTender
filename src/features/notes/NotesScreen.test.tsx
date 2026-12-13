@@ -76,12 +76,16 @@ describe('NotesScreen', () => {
     expect(within(sheet).getByRole('button', { name: 'Save note' })).toBeDisabled();
   });
 
-  it('deletes a note after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderNotes();
+  it('deletes a note at once, and Undo brings it back', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    renderAt(`/pets/${petId}/notes`);
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Delete' }));
-    await vi.waitFor(async () => expect(await listNotes(petId)).toHaveLength(1));
+    const toast = await screen.findByRole('status', { name: 'Note deleted' });
+    expect(await listNotes(petId)).toHaveLength(1);
+    expect(confirm).not.toHaveBeenCalled();
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listNotes(petId)).toHaveLength(2));
   });
 
   it('is routed at /pets/:id/notes', async () => {

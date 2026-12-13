@@ -5,7 +5,8 @@ import type { Note } from '../../domain/types';
 import { deleteNote, listNotes } from '../../db/notes';
 import { Card } from '../../ui/Card';
 import { useNow } from '../../ui/useNow';
-import { confirmDelete, PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { deleteEntry } from '../undo/deleteEntry';
 import NoteSheet from './NoteSheet';
 
 export default function NotesScreen({ now: fixedNow }: { now?: Date }) {
@@ -31,7 +32,7 @@ export default function NotesScreen({ now: fixedNow }: { now?: Date }) {
           <div style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{n.text}</div>
           <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setEditing(n)}>Edit</button>
-            <button type="button" className="btn btn-danger" onClick={() => confirmDelete('note', () => deleteNote(n.id))}>
+            <button type="button" className="btn btn-danger" onClick={() => deleteEntry('note', () => deleteNote(n.id))}>
               Delete
             </button>
           </div>

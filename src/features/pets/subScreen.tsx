@@ -43,13 +43,3 @@ export function SubScreenHeader({ pet, title, subtitle, addLabel, onAdd }: SubSc
     </>
   );
 }
-
-/** Asks first, then deletes; a failed delete shows an alert instead of failing silently (spec §11). */
-export async function confirmDelete(what: string, remove: () => Promise<unknown>): Promise<void> {
-  if (!window.confirm(`Delete this ${what}? This can’t be undone.`)) return;
-  try {
-    await remove();
-  } catch {
-    window.alert('Could not delete. Please try again.');
-  }
-}

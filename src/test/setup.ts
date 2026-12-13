@@ -2,8 +2,14 @@ import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom/vitest';
 import { afterEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { hideRemindToast, hideUndoToast } from '../features/reminders/toastStore';
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // The toasts are module state: never leak one into the next test (after cleanup, so nothing re-renders).
+  hideRemindToast();
+  hideUndoToast();
+});
 
 // jsdom has no matchMedia; ThemeSync and the theme helpers need it.
 if (!window.matchMedia) {

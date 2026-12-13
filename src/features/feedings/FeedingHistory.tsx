@@ -12,6 +12,7 @@ import { CalendarLegend, MonthCalendar } from '../../ui/MonthCalendar';
 import { useNow } from '../../ui/useNow';
 import { usePetDetail } from '../pets/usePetDetail';
 import EditFeedingSheet from './EditFeedingSheet';
+import { deleteEntry } from '../undo/deleteEntry';
 import { foodIcon } from './foodIcon';
 
 export default function FeedingHistory({ now: fixedNow }: { now?: Date }) {
@@ -54,11 +55,6 @@ export default function FeedingHistory({ now: fixedNow }: { now?: Date }) {
   const outcomeText = (f: Feeding) =>
     f.outcome === 'refused' ? 'Refused' : regurgitated.has(f.id) ? 'Regurgitated' : 'Ate it';
 
-  async function onDelete(f: Feeding) {
-    if (!window.confirm('Delete this feeding? This can’t be undone.')) return;
-    await deleteFeeding(f.id);
-  }
-
   return (
     <>
       <div className="topbar"><Link to={`/pets/${pet.id}`}>‹ {pet.name}</Link></div>
@@ -96,7 +92,9 @@ export default function FeedingHistory({ now: fixedNow }: { now?: Date }) {
           </div>
           <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setEditing(f)}>Edit</button>
-            <button type="button" className="btn btn-danger" onClick={() => onDelete(f)}>Delete</button>
+            <button type="button" className="btn btn-danger" onClick={() => deleteEntry('feeding', () => deleteFeeding(f.id))}>
+              Delete
+            </button>
           </div>
         </Card>
       ))}

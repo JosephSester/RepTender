@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import FeedingHistory from './FeedingHistory';
+import UndoToast from '../undo/UndoToast';
 import { resetDb } from '../../db/db';
 import { createPet } from '../../db/pets';
 import { listFeedings, logFeeding } from '../../db/feedings';
@@ -58,11 +59,23 @@ describe('FeedingHistory', () => {
     await vi.waitFor(async () => expect((await listFeedings(petId)).at(-1)!.quantity).toBe(2));
   });
 
-  it('deletes a feeding after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderHistory();
+  it('deletes a feeding at once, and Undo brings it back', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    render(
+      <MemoryRouter initialEntries={[`/pets/${petId}/feedings`]}>
+        <Routes>
+          <Route path="/pets/:id/feedings" element={<FeedingHistory now={now} />} />
+        </Routes>
+        <UndoToast />
+      </MemoryRouter>,
+    );
     const second = (await screen.findAllByRole('article'))[1]!;
     await userEvent.click(within(second).getByRole('button', { name: 'Delete' }));
-    await vi.waitFor(async () => expect(await listFeedings(petId)).toHaveLength(1));
+    const toast = await screen.findByRole('status', { name: 'Feeding deleted' });
+    expect(await listFeedings(petId)).toHaveLength(1);
+    expect(confirm).not.toHaveBeenCalled();
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listFeedings(petId)).toHaveLength(2));
+    confirm.mockRestore();
   });
 });

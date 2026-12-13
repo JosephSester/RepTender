@@ -169,13 +169,18 @@ describe('VetScreen', () => {
     expect(await db.photos.get(saved.photoIds[0]!)).toBeDefined();
   });
 
-  it('deletes a visit and its photos after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderVet();
+  it('deletes a visit and its photos at once, and Undo brings both back', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    renderAt(`/pets/${petId}/vet`);
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Delete' }));
-    await vi.waitFor(async () => expect(await listVetVisits(petId)).toHaveLength(1));
+    const toast = await screen.findByRole('status', { name: 'Vet visit deleted' });
+    expect(await listVetVisits(petId)).toHaveLength(1);
     expect(await db.photos.count()).toBe(0);
+    expect(confirm).not.toHaveBeenCalled();
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listVetVisits(petId)).toHaveLength(2));
+    expect(await db.photos.count()).toBe(1);
   });
 
   it('a cleared visit date blocks saving without crashing', async () => {

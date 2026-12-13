@@ -131,13 +131,17 @@ describe('ShedsScreen', () => {
     expect(within(sheet).getByRole('button', { name: 'Save shed' })).toBeDisabled();
   });
 
-  it('deletes a shed after confirmation', async () => {
+  it('deletes a shed at once, and Undo brings it back', async () => {
     await threeSheds();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderSheds();
+    const confirm = vi.spyOn(window, 'confirm');
+    renderAt(`/pets/${petId}/sheds`);
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Delete' }));
-    await vi.waitFor(async () => expect(await listSheds(petId)).toHaveLength(2));
+    const toast = await screen.findByRole('status', { name: 'Shed deleted' });
+    expect(await listSheds(petId)).toHaveLength(2);
+    expect(confirm).not.toHaveBeenCalled();
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listSheds(petId)).toHaveLength(3));
   });
 
   it('is routed at /pets/:id/sheds', async () => {

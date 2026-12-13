@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom';
 import { TabBar } from './TabBar';
 import RemindToast from '../features/reminders/RemindToast';
+import UndoToast from '../features/undo/UndoToast';
 
 export default function AppShell() {
   return (
@@ -10,6 +11,7 @@ export default function AppShell() {
       </main>
       <TabBar />
       <RemindToast />
+      <UndoToast />
     </div>
   );
 }

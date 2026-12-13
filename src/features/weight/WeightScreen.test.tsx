@@ -91,12 +91,16 @@ describe('WeightScreen', () => {
     expect(within(sheet).getByRole('button', { name: 'Save entry' })).toBeDisabled();
   });
 
-  it('deletes an entry after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderWeight();
+  it('deletes an entry at once, and Undo brings it back', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    renderAt(`/pets/${petId}/weight`);
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Delete' }));
-    await vi.waitFor(async () => expect(await listMeasurements(petId)).toHaveLength(2));
+    const toast = await screen.findByRole('status', { name: 'Weight & length entry deleted' });
+    expect(await listMeasurements(petId)).toHaveLength(2);
+    expect(confirm).not.toHaveBeenCalled();
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listMeasurements(petId)).toHaveLength(3));
   });
 
   it('is routed at /pets/:id/weight', async () => {

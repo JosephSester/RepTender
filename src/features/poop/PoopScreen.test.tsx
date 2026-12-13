@@ -90,12 +90,16 @@ describe('PoopScreen', () => {
     expect(within(sheet).getByRole('button', { name: 'Save poop' })).toBeDisabled();
   });
 
-  it('deletes an entry after confirmation', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderPoop();
+  it('deletes an entry at once, and Undo brings it back', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    renderAt(`/pets/${petId}/poop`);
     const [first] = await screen.findAllByRole('article');
     await userEvent.click(within(first!).getByRole('button', { name: 'Delete' }));
-    await vi.waitFor(async () => expect(await listPoops(petId)).toHaveLength(1));
+    const toast = await screen.findByRole('status', { name: 'Poop deleted' });
+    expect(await listPoops(petId)).toHaveLength(1);
+    expect(confirm).not.toHaveBeenCalled();
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listPoops(petId)).toHaveLength(2));
   });
 
   it('is routed at /pets/:id/poop', async () => {

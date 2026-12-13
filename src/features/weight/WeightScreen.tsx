@@ -10,7 +10,8 @@ import { Segmented } from '../../ui/Segmented';
 import { LineChart } from '../../ui/LineChart';
 import { useNow } from '../../ui/useNow';
 import { formatDateKey } from '../pets/format';
-import { confirmDelete, PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { deleteEntry } from '../undo/deleteEntry';
 import { useUnits } from '../settings/useUnits';
 import LogMeasurementSheet from './LogMeasurementSheet';
 
@@ -98,7 +99,7 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
                   .join(' · ')}
               </div>
             </div>
-            <button type="button" className="btn btn-danger" onClick={() => confirmDelete('entry', () => deleteMeasurement(m.id))}>
+            <button type="button" className="btn btn-danger" onClick={() => deleteEntry('measurement', () => deleteMeasurement(m.id))}>
               Delete
             </button>
           </div>

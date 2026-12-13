@@ -11,7 +11,8 @@ import { Pill, type PillTone } from '../../ui/Pill';
 import { Segmented } from '../../ui/Segmented';
 import { useNow } from '../../ui/useNow';
 import { formatDaysAgo } from '../pets/format';
-import { confirmDelete, PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { deleteEntry } from '../undo/deleteEntry';
 import LogPoopSheet from './LogPoopSheet';
 
 const KIND_TONE: Record<PoopKind, PillTone> = { normal: 'ok', runny: 'due', urate_only: 'neutral', abnormal: 'late' };
@@ -97,7 +98,7 @@ export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
                 {p.notes && <div style={{ marginTop: 2 }}>{p.notes}</div>}
               </div>
               <Pill tone={KIND_TONE[p.kind]}>{poopKindLabel(p.kind)}</Pill>
-              <button type="button" className="btn btn-danger" onClick={() => confirmDelete('poop entry', () => deletePoop(p.id))}>
+              <button type="button" className="btn btn-danger" onClick={() => deleteEntry('poop', () => deletePoop(p.id))}>
                 Delete
               </button>
             </div>

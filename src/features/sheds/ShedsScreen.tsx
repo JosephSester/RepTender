@@ -10,7 +10,8 @@ import { Card } from '../../ui/Card';
 import { Pill, type PillTone } from '../../ui/Pill';
 import { useNow } from '../../ui/useNow';
 import { formatDateKey } from '../pets/format';
-import { confirmDelete, PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
+import { deleteEntry } from '../undo/deleteEntry';
 import LogShedSheet from './LogShedSheet';
 
 const QUALITY_TONE: Record<ShedQuality, PillTone> = { complete: 'ok', partial: 'due', stuck: 'late' };
@@ -103,7 +104,7 @@ export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
               {s.notes && <div style={{ marginTop: 2 }}>{s.notes}</div>}
             </div>
             <Pill tone={QUALITY_TONE[s.quality]}>{shedQualityLabel(s.quality)}</Pill>
-            <button type="button" className="btn btn-danger" onClick={() => confirmDelete('shed', () => deleteShed(s.id))}>
+            <button type="button" className="btn btn-danger" onClick={() => deleteEntry('shed', () => deleteShed(s.id))}>
               Delete
             </button>
           </div>
