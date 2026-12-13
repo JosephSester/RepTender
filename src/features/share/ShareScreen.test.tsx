@@ -153,6 +153,13 @@ describe('stop and leave', () => {
   });
 });
 
+describe('unknown pet', () => {
+  it('says the pet was not found', async () => {
+    renderAt('/pets/nope/share');
+    expect(await screen.findByText('Pet not found')).toBeInTheDocument();
+  });
+});
+
 describe('pet profile', () => {
   it('has a Share button and a Shared chip while shared', async () => {
     renderAt(`/pets/${noodle.id}`);
