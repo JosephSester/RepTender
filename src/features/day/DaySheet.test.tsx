@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import DaySheet from './DaySheet';
 import PetProfile from '../pets/PetProfile';
 import UndoToast from '../undo/UndoToast';
 import { db, resetDb } from '../../db/db';
@@ -82,6 +83,19 @@ describe('Day sheet (spec Part 1 §1.3)', () => {
     for (const name of ['Feeding', 'Poop', 'Shed', 'Weight']) {
       expect(within(sheet).getByRole('button', { name })).toBeInTheDocument();
     }
+  });
+
+  it('hides "Add to this day" for a day after today, and shows it for today', async () => {
+    const { rerender } = render(<DaySheet pet={pet} dayKey="2026-11-09" now={now} onClose={() => {}} />);
+    expect(await screen.findByRole('dialog', { name: 'Mon, Nov 9' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing logged on this day.')).toBeInTheDocument();
+    expect(screen.queryByText('Add to this day')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Feeding' })).not.toBeInTheDocument();
+
+    rerender(<DaySheet pet={pet} dayKey="2026-11-08" now={now} onClose={() => {}} />);
+    expect(await screen.findByRole('dialog', { name: 'Sun, Nov 8' })).toBeInTheDocument();
+    expect(screen.getByText('Add to this day')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Feeding' })).toBeInTheDocument();
   });
 
   it('Edit opens the matching sheet, and saving returns to the day', async () => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format } from 'date-fns';
 import type { Pet } from '../../domain/types';
-import { parseDateKey } from '../../domain/dates';
+import { dateKey, parseDateKey } from '../../domain/dates';
 import { lastMeal, nextFeedingDue } from '../../domain/feeding';
 import type { Units } from '../../domain/units';
 import { deleteFeeding, listFeedings } from '../../db/feedings';
@@ -112,14 +112,18 @@ function DayView({ pet, dayKey, onClose, now }: Omit<Props, 'dayKey'> & { dayKey
           onDelete={() => deleteEntry(item.kind, () => REMOVE[item.kind](item.entry.id))}
         />
       ))}
-      <div className="label">Add to this day</div>
-      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-        {ADD.map((a) => (
-          <button key={a.kind} type="button" className="btn" onClick={() => setOpen({ add: a.kind })}>
-            {a.label}
-          </button>
-        ))}
-      </div>
+      {dayKey <= dateKey(now ?? new Date()) && (
+        <>
+          <div className="label">Add to this day</div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {ADD.map((a) => (
+              <button key={a.kind} type="button" className="btn" onClick={() => setOpen({ add: a.kind })}>
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </Sheet>
   );
 }
