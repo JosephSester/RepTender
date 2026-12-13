@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Measurement } from '../../domain/types';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { format } from 'date-fns';
 import { parseDateKey } from '../../domain/dates';
@@ -28,7 +29,7 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
   const petId = pet?.id;
   const ms = useLiveQuery(() => (petId ? listMeasurements(petId) : undefined), [petId]);
   const [range, setRange] = useState<ChartRange>('6M');
-  const [adding, setAdding] = useState(false);
+  const [sheet, setSheet] = useState<Measurement | 'new' | null>(null);
 
   if (pet === undefined) return null;
   if (pet === null) return <PetNotFound />;
@@ -43,7 +44,7 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
 
   return (
     <>
-      <SubScreenHeader pet={pet} title="Weight & length" addLabel="Log weight or length" onAdd={() => setAdding(true)} />
+      <SubScreenHeader pet={pet} title="Weight & length" addLabel="Log weight or length" onAdd={() => setSheet('new')} />
 
       <Card style={{ marginTop: 12 }}>
         {weight || length ? (
@@ -99,6 +100,7 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
                   .join(' · ')}
               </div>
             </div>
+            <button type="button" className="btn" onClick={() => setSheet(m)}>Edit</button>
             <button type="button" className="btn btn-danger" onClick={() => deleteEntry('measurement', () => deleteMeasurement(m.id))}>
               Delete
             </button>
@@ -106,7 +108,13 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
         </Card>
       ))}
 
-      <LogMeasurementSheet pet={pet} open={adding} onClose={() => setAdding(false)} now={now} />
+      <LogMeasurementSheet
+        pet={pet}
+        open={sheet !== null}
+        measurement={sheet === 'new' || sheet === null ? undefined : sheet}
+        onClose={() => setSheet(null)}
+        now={now}
+      />
     </>
   );
 }

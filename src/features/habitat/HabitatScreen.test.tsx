@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import HabitatScreen from './HabitatScreen';
+import LogHabitatSheet from './LogHabitatSheet';
 import { resetDb } from '../../db/db';
 import { createPet, getPet } from '../../db/pets';
 import { listHabitatReadings, logHabitatReading } from '../../db/habitat';
@@ -134,6 +135,84 @@ describe('HabitatScreen', () => {
     expect(await screen.findByText('No enclosure label · no readings yet')).toBeInTheDocument();
     expect(screen.getAllByText('No target set')).toHaveLength(3);
     expect(screen.getByText('No warm-side readings this week')).toBeInTheDocument();
+  });
+
+  it('lists the readings newest first, each with Edit and Delete', async () => {
+    renderHabitat();
+    const items = await screen.findAllByRole('article');
+    expect(items).toHaveLength(7);
+    expect(items[0]).toHaveTextContent('Sun, Nov 8 · 8:15 AM');
+    expect(items[0]).toHaveTextContent('Warm 88°F · Cool 74°F · 52% RH');
+    expect(items[6]).toHaveTextContent('Mon, Nov 2 · 8:15 AM');
+    expect(within(items[0]!).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(items[0]!).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
+  });
+
+  it('shows only the newest 20 readings and says where the older ones are', async () => {
+    for (let h = 0; h < 15; h++) {
+      await logHabitatReading({ petId, at: new Date(2026, 9, 20, h, 0).toISOString(), humidityPct: 50 });
+    }
+    renderHabitat();
+    expect(await screen.findAllByRole('article')).toHaveLength(20);
+    expect(screen.getByText("Showing the newest 20. Older readings: tap their day on Noodle's calendar.")).toBeInTheDocument();
+  });
+
+  it('edits a reading: untouched values keep their exact stored numbers', async () => {
+    renderHabitat();
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = screen.getByRole('dialog', { name: 'Edit habitat reading' });
+    expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-11-08');
+    expect(within(sheet).getByLabelText('Time')).toHaveValue('08:15');
+    expect(within(sheet).getByLabelText('Warm side (°F)')).toHaveValue(88);
+    expect(within(sheet).getByLabelText('Cool side (°F)')).toHaveValue(74);
+    expect(within(sheet).getByLabelText('Humidity (%)')).toHaveValue(52);
+    fireEvent.change(within(sheet).getByLabelText('Time'), { target: { value: '07:45' } });
+    await userEvent.clear(within(sheet).getByLabelText('Humidity (%)'));
+    await userEvent.type(within(sheet).getByLabelText('Humidity (%)'), '55');
+    await userEvent.clear(within(sheet).getByLabelText('Cool side (°F)'));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const edited = (await listHabitatReadings(petId)).at(-1)!;
+    expect(edited.at).toBe(new Date(2026, 10, 8, 7, 45).toISOString());
+    expect(edited.warmC).toBe(f(88));
+    expect(edited.humidityPct).toBe(55);
+    expect(edited.coolC).toBeUndefined();
+  });
+
+  it('deletes a reading at once, and Undo brings it back', async () => {
+    renderAt(`/pets/${petId}/habitat`);
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Delete' }));
+    const toast = await screen.findByRole('status', { name: 'Habitat reading deleted' });
+    expect(await listHabitatReadings(petId)).toHaveLength(6);
+    await userEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(async () => expect(await listHabitatReadings(petId)).toHaveLength(7));
+  });
+
+  it('"Delete this entry" in the edit sheet deletes the reading, with Undo', async () => {
+    renderAt(`/pets/${petId}/habitat`);
+    const [first] = await screen.findAllByRole('article');
+    await userEvent.click(within(first!).getByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Edit habitat reading' });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Delete this entry' }));
+    expect(await screen.findByRole('status', { name: 'Habitat reading deleted' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await listHabitatReadings(petId)).toHaveLength(6);
+  });
+
+  it('a starting date opens the log sheet on that day', async () => {
+    const pet = (await getPet(petId))!;
+    const onClose = vi.fn();
+    render(<LogHabitatSheet pet={pet} open date="2026-10-15" now={now} onClose={onClose} />);
+    const sheet = await screen.findByRole('dialog', { name: 'Log habitat reading' });
+    expect(within(sheet).getByLabelText('Date')).toHaveValue('2026-10-15');
+    expect(within(sheet).getByLabelText('Time')).toHaveValue('09:00');
+    await userEvent.type(within(sheet).getByLabelText('Humidity (%)'), '48');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save reading' }));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await listHabitatReadings(petId))[0]).toMatchObject({ at: new Date(2026, 9, 15, 9, 0).toISOString(), humidityPct: 48 });
   });
 
   it('is routed at /pets/:id/habitat', async () => {
