@@ -19,6 +19,7 @@ import LogFeedingSheet from '../feedings/LogFeedingSheet';
 import RegurgitationSheet from '../regurgitation/RegurgitationSheet';
 import LogPoopSheet from '../poop/LogPoopSheet';
 import LogShedSheet from '../sheds/LogShedSheet';
+import DaySheet from '../day/DaySheet';
 import { useUnits } from '../settings/useUnits';
 import { TONE } from './PetsHome';
 import './profile.css';
@@ -57,6 +58,7 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
   const units = useUnits();
   const [month, setMonth] = useState(() => ({ year: now.getFullYear(), month: now.getMonth() }));
   const [sheet, setSheet] = useState<QuickSheet | null>(null);
+  const [day, setDay] = useState<string | null>(null);
   const heroUrl = usePhotoUrl(detail?.pet?.photoId, 'full');
 
   if (!detail) return null;
@@ -137,6 +139,7 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
           dotDays={entryDays(husbandry)}
           onPrev={() => shift(-1)}
           onNext={() => shift(1)}
+          onSelectDay={setDay}
         />
         <CalendarLegend />
         <div className="row cal-foot">
@@ -204,6 +207,7 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
       <RegurgitationSheet open={sheet === 'regurg'} pet={pet} now={now} onClose={close} />
       <LogPoopSheet open={sheet === 'poop'} pet={pet} now={now} onClose={close} />
       <LogShedSheet open={sheet === 'shed'} pet={pet} now={now} onClose={close} />
+      <DaySheet pet={pet} dayKey={day} now={now} onClose={() => setDay(null)} />
     </div>
   );
 }

@@ -21,6 +21,8 @@ interface Props {
   lastMealAt?: string;
   currentDue: Date | null;
   now?: Date;
+  /** A new feeding starts on this day (yyyy-MM-dd) instead of today: the Day sheet's "Add" buttons. */
+  date?: string;
 }
 
 function daysAgo(now: Date, then: Date): string {
@@ -41,17 +43,17 @@ export default function LogFeedingSheet(props: Props) {
   return <LogFeedingForm {...props} />;
 }
 
-function LogFeedingForm({ pet, open, onClose, lastMealAt, currentDue, now: fixedNow }: Props) {
+function LogFeedingForm({ pet, open, onClose, lastMealAt, currentDue, now: fixedNow, date: startDate }: Props) {
   const [now] = useState(() => fixedNow ?? new Date());
   const foods = useLiveQuery(() => listFoodItems(), []);
-  const [date, setDate] = useState(dateKey(now));
+  const [date, setDate] = useState(startDate ?? dateKey(now));
   const [time, setTime] = useState(format(now, 'HH:mm'));
   const [foodItem, setFoodItem] = useState(pet.usualFoodItem ?? '');
   const [otherOpen, setOtherOpen] = useState(false);
   const [otherFood, setOtherFood] = useState('');
   const [quantity, setQuantity] = useState(pet.usualQuantity);
   const [outcome, setOutcome] = useState<LogOutcome>('ate');
-  const [foundDate, setFoundDate] = useState(dateKey(now));
+  const [foundDate, setFoundDate] = useState(startDate ?? dateKey(now));
   const [foundTime, setFoundTime] = useState(format(now, 'HH:mm'));
   const [pushBack, setPushBack] = useState(true);
   const [pushBackDays, setPushBackDays] = useState(String(DEFAULT_PUSH_BACK_DAYS));
