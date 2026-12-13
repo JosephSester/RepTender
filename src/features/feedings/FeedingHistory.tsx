@@ -11,6 +11,7 @@ import { Pill } from '../../ui/Pill';
 import { CalendarLegend, MonthCalendar } from '../../ui/MonthCalendar';
 import { useNow } from '../../ui/useNow';
 import { usePetDetail } from '../pets/usePetDetail';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
 import EditFeedingSheet from './EditFeedingSheet';
 import { deleteEntry } from '../undo/deleteEntry';
 import { foodIcon } from './foodIcon';
@@ -19,6 +20,7 @@ export default function FeedingHistory({ now: fixedNow }: { now?: Date }) {
   const { id } = useParams();
   const now = useNow(fixedNow);
   const detail = usePetDetail(id);
+  const creator = useCreatorNames(id);
   const [month, setMonth] = useState(() => ({ year: now.getFullYear(), month: now.getMonth() }));
   const [selectedKey, setSelectedKey] = useState<string>();
   const [editing, setEditing] = useState<Feeding | null>(null);
@@ -85,6 +87,7 @@ export default function FeedingHistory({ now: fixedNow }: { now?: Date }) {
           <div className="row">
             <div className="grow">
               <b>{format(parseISO(f.at), 'EEE, MMM d · h:mm a')}</b>
+              <AuthorChip name={creator('feedings', f.id)} />
               <div className="muted">{`${foodIcon(f.foodItem)} ${f.quantity} ${f.foodItem} · ${outcomeText(f)}`}</div>
               {f.notes && <div style={{ marginTop: 4 }}>{f.notes}</div>}
             </div>

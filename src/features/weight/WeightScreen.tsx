@@ -15,6 +15,7 @@ import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
 import { deleteEntry } from '../undo/deleteEntry';
 import { useUnits } from '../settings/useUnits';
 import LogMeasurementSheet from './LogMeasurementSheet';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
 
 const RANGES = [
   { value: '6M', label: '6M' },
@@ -24,6 +25,7 @@ const RANGES = [
 
 export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
   const pet = useRoutePet();
+  const creator = useCreatorNames(pet?.id);
   const now = useNow(fixedNow);
   const units = useUnits();
   const petId = pet?.id;
@@ -91,6 +93,7 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
           <div className="row">
             <div className="grow">
               <b>{formatDateKey(m.date)}</b>
+              <AuthorChip name={creator('measurements', m.id)} />
               <div className="muted">
                 {[
                   m.weightG !== undefined && formatWeight(m.weightG, units.weight),

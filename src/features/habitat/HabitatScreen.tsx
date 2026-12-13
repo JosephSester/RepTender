@@ -17,6 +17,7 @@ import { useUnits } from '../settings/useUnits';
 import LogHabitatSheet from './LogHabitatSheet';
 import HabitatSetupSheet from './HabitatSetupSheet';
 import { deleteEntry } from '../undo/deleteEntry';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
 
 /** The Readings list shows this many; older ones are on the pet's calendar (the Day sheet). */
 const RECENT_READINGS = 20;
@@ -29,6 +30,7 @@ const METRICS: { metric: Metric; icon: string; name: string }[] = [
 
 export default function HabitatScreen({ now: fixedNow }: { now?: Date }) {
   const pet = useRoutePet();
+  const creator = useCreatorNames(pet?.id);
   const now = useNow(fixedNow);
   const units = useUnits();
   const petId = pet?.id;
@@ -119,6 +121,7 @@ export default function HabitatScreen({ now: fixedNow }: { now?: Date }) {
           <div className="row">
             <div className="grow">
               <b>{format(parseISO(r.at), 'EEE, MMM d · h:mm a')}</b>
+              <AuthorChip name={creator('habitatReadings', r.id)} />
               <div className="muted">{readingText(r)}</div>
             </div>
           </div>

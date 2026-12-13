@@ -12,12 +12,14 @@ import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
 import { deleteEntry } from '../undo/deleteEntry';
 import { clinicInfo, telHref, upcomingAppointment } from './vetModel';
 import VetVisitSheet from './VetVisitSheet';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
 import { vetEvent } from '../../domain/reminders';
 import { deliverFile } from '../../lib/deliver';
 import { calendarFile, REMINDER_FILE } from '../reminders/calendarFile';
 
 export default function VetScreen({ now: fixedNow }: { now?: Date }) {
   const pet = useRoutePet();
+  const creator = useCreatorNames(pet?.id);
   const now = useNow(fixedNow);
   const petId = pet?.id;
   const visits = useLiveQuery(() => (petId ? listVetVisits(petId) : undefined), [petId]);
@@ -90,6 +92,7 @@ export default function VetScreen({ now: fixedNow }: { now?: Date }) {
       {history.map((v) => (
         <Card key={v.id} role="article">
           <b>{[formatDateKey(v.date), v.reason].filter(Boolean).join(' · ')}</b>
+          <AuthorChip name={creator('vetVisits', v.id)} />
           {v.notes && <div style={{ marginTop: 2 }}>{v.notes}</div>}
           {(v.cost !== undefined || v.photoIds.length > 0) && (
             <div className="muted">

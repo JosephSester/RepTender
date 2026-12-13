@@ -160,6 +160,15 @@ export function syncAllShares(): Promise<void> {
   return run;
 }
 
+/**
+ * After a backup restore (which cleared the share tables): leave each share this phone had, best effort. A share
+ * this phone started stops for everyone; the other phones keep their copies.
+ */
+export const leaveSharesQuietly = (shares: readonly Pick<Share, 'id' | 'token' | 'role'>[]): Promise<void> =>
+  exclusive(async () => {
+    await Promise.all(shares.map((share) => leaveOnServer(share).catch(() => {})));
+  });
+
 /** Stop sharing (owner) or leave (member), then forget the share here; the pet stays as a normal pet. */
 export const stopOrLeave = (share: Pick<Share, 'id' | 'token' | 'role'>): Promise<void> =>
   exclusive(async () => {

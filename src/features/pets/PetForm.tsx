@@ -10,6 +10,8 @@ import { photoFromFile } from '../../lib/image';
 import { usePhotoUrl } from '../../ui/usePhotoUrl';
 import { speciesEmoji } from '../../ui/PetAvatar';
 import { EMPTY_FORM, toForm, toInput, type FormState } from './petFormModel';
+import { activeShareFor, removeShareLocal, stoppedShareFor } from '../../db/shares';
+import { stopOrLeave } from '../share/syncEngine';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -95,7 +97,27 @@ export default function PetForm() {
   }
 
   async function onDelete() {
-    if (!id || !window.confirm(`Delete ${form!.name} and all of its records? This can't be undone.`)) return;
+    if (!id) return;
+    const name = form!.name;
+    const share = await activeShareFor(id);
+    const question = !share
+      ? `Delete ${name} and all of its records? This can't be undone.`
+      : share.role === 'owner'
+        ? `Delete ${name} and all of its records from this phone? This also stops sharing ${name}; the other phones keep their copies. This can't be undone.`
+        : `Delete ${name} and all of its records from this phone? You leave the shared pet; the other phones keep ${name}. This can't be undone.`;
+    if (!window.confirm(question)) return;
+    if (share) {
+      // Leave first (spec §2.4): deleting here must never send deletes to the other phones.
+      try {
+        await stopOrLeave(share);
+      } catch {
+        setError('Connect to the internet to delete a shared pet.');
+        setFailures((n) => n + 1);
+        return;
+      }
+    }
+    const stopped = await stoppedShareFor(id);
+    if (stopped) await removeShareLocal(stopped.id);
     await deletePet(id);
     navigate('/', { replace: true });
   }

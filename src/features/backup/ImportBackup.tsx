@@ -1,7 +1,10 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { format, parseISO } from 'date-fns';
 import { parseBackup, restoreBackup, summarizeBackup, summaryText, type ParsedBackup } from '../../db/backup';
 import { BackupError } from '../../db/backupSchema';
+import { listShares } from '../../db/shares';
+import { leaveSharesQuietly } from '../share/syncEngine';
 import { Sheet } from '../../ui/Sheet';
 import { hideRemindToast, hideUndoToast } from '../reminders/toastStore';
 
@@ -17,6 +20,7 @@ export function ImportBackup() {
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
   const restoringRef = useRef(false); // double-tap guard (state updates land a render later)
+  const sharing = useLiveQuery(async () => (await listShares()).length > 0, []);
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -37,7 +41,9 @@ export function ImportBackup() {
     restoringRef.current = true;
     setRestoring(true);
     try {
+      const shares = await listShares(); // the restore clears them (Plan 6): leave them on the server afterwards
       await restoreBackup(pending.backup);
+      void leaveSharesQuietly(shares);
       // A pending Undo or reminder would act on data that no longer exists.
       hideUndoToast();
       hideRemindToast();
@@ -70,6 +76,9 @@ export function ImportBackup() {
             <h2 className="rounded" style={{ marginTop: 0 }}>Import backup?</h2>
             <p>{`This backup has ${pending.summary}, exported ${format(parseISO(pending.backup.exportedAt), 'MMM d, yyyy')}.`}</p>
             <p className="warn">Importing replaces all data on this iPhone. Export a backup first if you might need what's here now.</p>
+            {sharing && (
+              <p className="warn">This iPhone also stops sharing pets. The other phones keep their copies.</p>
+            )}
             <div className="data-actions">
               <button type="button" className="btn-primary" disabled={restoring} onClick={restore}>Replace all data</button>
               <button type="button" className="btn-ghost" disabled={restoring} onClick={cancel}>Cancel</button>

@@ -13,11 +13,13 @@ import { formatDateKey } from '../pets/format';
 import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
 import { deleteEntry } from '../undo/deleteEntry';
 import LogShedSheet from './LogShedSheet';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
 
 const QUALITY_TONE: Record<ShedQuality, PillTone> = { complete: 'ok', partial: 'due', stuck: 'late' };
 
 export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
   const pet = useRoutePet();
+  const creator = useCreatorNames(pet?.id);
   const now = useNow(fixedNow);
   const petId = pet?.id;
   const sheds = useLiveQuery(() => (petId ? listSheds(petId) : undefined), [petId]);
@@ -96,6 +98,7 @@ export default function ShedsScreen({ now: fixedNow }: { now?: Date }) {
           <div className="row">
             <div className="grow">
               <b>{formatDateKey(s.date)}</b>
+              <AuthorChip name={creator('sheds', s.id)} />
               <div className="muted">
                 {[shedQualityLabel(s.quality), s.inBlueDate && `in blue ${format(parseDateKey(s.inBlueDate), 'MMM d')}`]
                   .filter(Boolean)

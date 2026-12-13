@@ -27,6 +27,8 @@ import LogHabitatSheet from '../habitat/LogHabitatSheet';
 import NoteSheet from '../notes/NoteSheet';
 import VetVisitSheet from '../vet/VetVisitSheet';
 import { describeEntry, loadDayEntries, type DayEntry } from './dayEntries';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
+import type { SharedTable } from '../../domain/shareRows';
 
 const REMOVE: Record<EntryKind, (id: string) => Promise<Restore>> = {
   feeding: deleteFeeding,
@@ -36,6 +38,17 @@ const REMOVE: Record<EntryKind, (id: string) => Promise<Restore>> = {
   reading: deleteHabitatReading,
   note: deleteNote,
   vetVisit: deleteVetVisit,
+};
+
+/** The shared table of each kind, for the author chip (Plan 6). */
+const TABLE: Record<EntryKind, SharedTable> = {
+  feeding: 'feedings',
+  poop: 'poops',
+  shed: 'sheds',
+  measurement: 'measurements',
+  reading: 'habitatReadings',
+  note: 'notes',
+  vetVisit: 'vetVisits',
 };
 
 type AddKind = 'feeding' | 'poop' | 'shed' | 'measurement';
@@ -70,6 +83,7 @@ function DayView({ pet, dayKey, onClose, now }: Omit<Props, 'dayKey'> & { dayKey
   const feedings = useLiveQuery(() => listFeedings(pet.id), [pet.id]);
   const units = useUnits();
   const [open, setOpen] = useState<Open>(null);
+  const creator = useCreatorNames(pet.id);
   const back = () => setOpen(null);
 
   if (!entries || !feedings || !units) return null;
@@ -108,6 +122,7 @@ function DayView({ pet, dayKey, onClose, now }: Omit<Props, 'dayKey'> & { dayKey
           key={`${item.kind}-${item.entry.id}`}
           item={item}
           units={units}
+          author={creator(TABLE[item.kind], item.entry.id)}
           onEdit={() => setOpen({ edit: item })}
           onDelete={() => deleteEntry(item.kind, () => REMOVE[item.kind](item.entry.id))}
         />
@@ -131,12 +146,14 @@ function DayView({ pet, dayKey, onClose, now }: Omit<Props, 'dayKey'> & { dayKey
 interface DayEntryRowProps {
   item: DayEntry;
   units: Units;
+  /** Who logged it, when another phone of a shared pet did (Plan 6). */
+  author?: string;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-/** One entry of the Day sheet: icon, title, detail, Edit and Delete. Every row goes through here. */
-export function DayEntryRow({ item, units, onEdit, onDelete }: DayEntryRowProps) {
+/** One entry of the Day sheet: icon, title, detail, author chip, Edit and Delete. Every row goes through here. */
+export function DayEntryRow({ item, units, author, onEdit, onDelete }: DayEntryRowProps) {
   const { icon, title, detail } = describeEntry(item, units);
   return (
     <Card role="article" aria-label={title}>
@@ -144,6 +161,7 @@ export function DayEntryRow({ item, units, onEdit, onDelete }: DayEntryRowProps)
         <span aria-hidden="true" style={{ fontSize: 20 }}>{icon}</span>
         <div className="grow">
           <b>{title}</b>
+          <AuthorChip name={author} />
           {detail && <div className="muted">{detail}</div>}
         </div>
       </div>

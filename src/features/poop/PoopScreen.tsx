@@ -14,11 +14,13 @@ import { formatDaysAgo } from '../pets/format';
 import { PetNotFound, SubScreenHeader, useRoutePet } from '../pets/subScreen';
 import { deleteEntry } from '../undo/deleteEntry';
 import LogPoopSheet from './LogPoopSheet';
+import { AuthorChip, useCreatorNames } from '../share/AuthorChip';
 
 const KIND_TONE: Record<PoopKind, PillTone> = { normal: 'ok', runny: 'due', urate_only: 'neutral', abnormal: 'late' };
 
 export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
   const pet = useRoutePet();
+  const creator = useCreatorNames(pet?.id);
   const now = useNow(fixedNow);
   const petId = pet?.id;
   const data = useLiveQuery(
@@ -94,6 +96,7 @@ export default function PoopScreen({ now: fixedNow }: { now?: Date }) {
             <div className="row">
               <div className="grow">
                 <b>{format(parseISO(p.at), 'MMM d')}</b>
+                <AuthorChip name={creator('poops', p.id)} />
                 {mealGap && <span className="muted">{` · ${formatMealGap(mealGap)}`}</span>}
                 {p.notes && <div style={{ marginTop: 2 }}>{p.notes}</div>}
               </div>
