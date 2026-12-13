@@ -124,3 +124,13 @@ it('moves an unreadable share file aside and ignores leftover temp files', async
   expect(names).toHaveLength(3);
   expect(names[2]).toMatch(/^b{32}\.json\.corrupt-\d+$/);
 });
+
+it('a share file that turns unreadable during a request fails with a generic message (no content, no path)', async () => {
+  const shares = await openShares(dir);
+  await shares.create(share(A));
+  await writeFile(path.join(dir, `${A}.json`), '{"petName":"Noodle the Secret Name", broken');
+  const err = await shares.update(A, () => ({ value: 1 })).catch((e) => e);
+  expect(err).toBeInstanceOf(Error);
+  expect(err.message).toBe('share file unreadable');
+  expect(await shares.update(B, () => ({ value: 1 })).catch((e) => e)).toBeInstanceOf(ShareNotFound);
+});

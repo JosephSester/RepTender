@@ -109,7 +109,12 @@ export async function openShares(dir, { log = () => {}, maxBytes = SHARE_LIMITS.
     update(id, fn) {
       return exclusive(id, async () => {
         if (!ids.has(id)) throw new ShareNotFound();
-        const share = JSON.parse(await readFile(file(id), 'utf8'));
+        let share;
+        try {
+          share = JSON.parse(await readFile(file(id), 'utf8'));
+        } catch {
+          throw new Error('share file unreadable'); // the real message can quote the file (names) or its path
+        }
         const { value, save = false, remove = false } = await fn(share);
         if (remove) {
           await rm(file(id), { force: true });
