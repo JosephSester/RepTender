@@ -1,6 +1,6 @@
 import { db } from '../../db/db';
 import { deletePet } from '../../db/pets';
-import { applyRecords, shareTables } from '../../db/shares';
+import { activeShareFor, applyRecords, shareTables } from '../../db/shares';
 import { validRow } from '../../db/backupSchema';
 import { isShareableId, withLocalFields } from '../../domain/shareRows';
 import type { Share } from '../../domain/types';
@@ -49,6 +49,12 @@ export async function findSharedPet(codeInput: string, name: string): Promise<Pe
     const pet = pulled.records.find((r) => r.table === 'pets' && r.row !== null && isShareableId(r.id) && validRow('pets', withLocalFields('pets', r.row, undefined)));
     if (!pet) {
       throw new ShareError(`${joined.ownerName}'s phone hasn't sent ${joined.petName} yet. Ask ${joined.ownerName} to open RepTender, then use a new code.`);
+    }
+    // This phone already shares this pet (e.g. the owner enters their own code): joining again would replace that share's token.
+    // Throwing here leaves the membership just made on the server again (below), and the share stays as it is.
+    const shared = (await db.shares.get(joined.shareId)) ?? (await activeShareFor(pet.id));
+    if (shared && !shared.stoppedAt) {
+      throw new ShareError(`This phone already shares ${typeof pet.row?.name === 'string' ? pet.row.name : joined.petName}.`);
     }
     return { ...joined, myName, petId: pet.id, pulled };
   } catch (err) {

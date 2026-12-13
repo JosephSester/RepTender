@@ -145,6 +145,53 @@ describe('joining in place of a pet already on this phone', () => {
   });
 });
 
+describe('a share this phone already has', () => {
+  /** This phone is Dad: it owns the share and holds the pet. */
+  async function ownShare() {
+    const dad = dadSharedNoodle();
+    await db.pets.add({ ...(server.row(dad.shareId, 'pets', dad.petId) as object), id: dad.petId } as never);
+    await db.shares.add({
+      id: dad.shareId, petId: dad.petId, memberId: dad.memberId, token: dad.token, role: 'owner', myName: 'Dad', lastSeq: 0,
+      members: [{ id: dad.memberId, name: 'Dad', role: 'owner' }], names: {},
+    });
+    return dad;
+  }
+
+  it('says so inline when the owner enters their own code, and keeps the share', async () => {
+    const dad = await ownShare();
+    await findPet(dad.code);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This phone already shares Noodle.');
+    expect(screen.queryByRole('button', { name: 'Join' })).not.toBeInTheDocument();
+    expect(await db.shares.get(dad.shareId)).toMatchObject({ role: 'owner', token: dad.token, myName: 'Dad' });
+    expect(await db.shares.count()).toBe(1);
+    expect(await db.syncBase.count()).toBe(0);
+    expect(server.routeCalls('leave')).toHaveLength(1); // the extra membership is left again, with its own token
+    expect(server.routeCalls('leave')[0]!.token).not.toBe(dad.token);
+    expect(server.routeCalls('stop')).toHaveLength(0);
+    expect(server.shares.get(dad.shareId)!.members.size).toBe(1);
+  });
+
+  it('says so too when another share of the same pet is on this phone', async () => {
+    const dad = dadSharedNoodle();
+    await db.pets.add({ ...(server.row(dad.shareId, 'pets', dad.petId) as object), id: dad.petId } as never);
+    await db.shares.add({ id: 'c'.repeat(32), petId: dad.petId, memberId: 'm'.repeat(32), token: 't'.repeat(43), role: 'owner', myName: 'Me', lastSeq: 0, members: [], names: {} });
+    await findPet(dad.code);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This phone already shares Noodle.');
+    expect(await db.shares.count()).toBe(1);
+    expect(server.shares.get(dad.shareId)!.members.size).toBe(1);
+  });
+
+  it('does not offer a pet that is already shared as the one to replace', async () => {
+    const dad = dadSharedNoodle();
+    const shared = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
+    await db.shares.add({ id: 'c'.repeat(32), petId: shared.id, memberId: 'm'.repeat(32), token: 't'.repeat(43), role: 'owner', myName: 'Me', lastSeq: 0, members: [], names: {} });
+    await findPet(dad.code);
+    const radios = await screen.findAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['No, add it as a new pet', "Yes, it's my Ziggy"]);
+  });
+});
+
 describe('errors', () => {
   it('explains a wrong code, too many tries, a full share and no internet', async () => {
     const dad = dadSharedNoodle();

@@ -13,11 +13,11 @@ import './share.css';
 
 const NEW = 'new';
 
-/** The pets the shared pet may replace: the same pet (joined before) if it is here, else every unshared, unarchived pet. */
+/** The pets the shared pet may replace: the same pet (joined before) if it is here, else every unarchived pet; never a pet this phone shares now. */
 async function replaceCandidates(sharedPetId: string): Promise<Pet[]> {
-  const same = await db.pets.get(sharedPetId);
-  if (same) return [same];
   const shared = new Set((await listShares()).map((s) => s.petId));
+  const same = await db.pets.get(sharedPetId);
+  if (same) return shared.has(same.id) ? [] : [same];
   const pets = await db.pets.toArray();
   return pets.filter((p) => !shared.has(p.id) && !p.archivedAt).sort((a, b) => a.name.localeCompare(b.name));
 }
