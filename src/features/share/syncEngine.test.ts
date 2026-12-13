@@ -235,6 +235,17 @@ describe('receiving', () => {
     expect(server.row(shareId, 'notes', note.id)).toMatchObject({ text: 'mine, edited meanwhile' });
   });
 
+  it('keeps a care completion whose task was edited after it', async () => {
+    const { shareId, alex } = await withAlex();
+    const task = { id: 'task1', petId: noodle.id, name: 'Mist', intervalDays: 2, createdAt: ts, updatedAt: ts };
+    server.remoteSync(shareId, alex.memberId, [{ table: 'careTasks', id: 'task1', row: task }]);
+    server.remoteSync(shareId, alex.memberId, [{ table: 'careCompletions', id: 'c1', row: { id: 'c1', taskId: 'task1', at: ts, createdAt: ts, updatedAt: ts } }]);
+    server.remoteSync(shareId, alex.memberId, [{ table: 'careTasks', id: 'task1', row: { ...task, name: 'Mist well' } }]);
+    await syncShare(shareId);
+    expect(await db.careTasks.get('task1')).toMatchObject({ name: 'Mist well' });
+    expect(await db.careCompletions.get('c1')).toBeDefined();
+  });
+
   it('follows more: true until it has everything', async () => {
     server = mockShareServer({ pageSize: 2 });
     const { shareId, alex } = await withAlex();

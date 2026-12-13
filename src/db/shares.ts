@@ -154,7 +154,10 @@ export async function applyRecords(
   return db.transaction('rw', shareTables(), async () => {
     const share = await db.shares.get(shareId);
     if (!share || !isActive(share)) return false;
-    for (const rec of records) {
+    // Parents first (the pet, then care tasks): a completion is accepted only once its task is here, and the server
+    // answers by seq, so an edited task can come after its completions. Array sort is stable.
+    const rank = (table: string) => (table === 'pets' ? 0 : table === 'careTasks' ? 1 : 2);
+    for (const rec of [...records].sort((x, y) => rank(x.table) - rank(y.table))) {
       if (!isSharedTable(rec.table) || !isShareableId(rec.id)) continue;
       const table = rec.table;
       const key = rowKey(table, rec.id);
