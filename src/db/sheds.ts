@@ -3,6 +3,7 @@ import type { Shed, ShedQuality } from '../domain/types';
 import { SHED_QUALITIES } from '../domain/sheds';
 import { db } from './db';
 import { cleanText, newId, nowIso, requireDateKey, ValidationError } from './ids';
+import { deleteRow, type Restore } from './restore';
 
 export interface ShedInput {
   petId: string;
@@ -49,8 +50,9 @@ export async function clearInBlue(petId: string): Promise<void> {
   if (!changed) throw new Error(`Pet ${petId} not found`);
 }
 
-export async function deleteShed(id: string): Promise<void> {
-  await db.sheds.delete(id);
+/** Deletes at once; the returned restore puts it back (the Undo toast). */
+export function deleteShed(id: string): Promise<Restore> {
+  return deleteRow(db.sheds, id);
 }
 
 export const listSheds = (petId: string): Promise<Shed[]> =>

@@ -1,7 +1,8 @@
 import Dexie from 'dexie';
-import type { VetVisit } from '../domain/types';
+import type { Photo, VetVisit } from '../domain/types';
 import { db } from './db';
 import { cleanText, newId, nowIso, requireDateKey, requireDateTime, ValidationError } from './ids';
+import { nothingToRestore, type Restore } from './restore';
 
 export interface VetVisitInput {
   petId: string;
@@ -66,13 +67,24 @@ export async function updateVetVisit(id: string, patch: VetVisitPatch): Promise<
   });
 }
 
-export async function deleteVetVisit(id: string): Promise<void> {
-  await db.transaction('rw', [db.vetVisits, db.photos], async () => {
+/** Deletes the visit and its photos; the returned restore puts both back (the Undo toast). */
+export async function deleteVetVisit(id: string): Promise<Restore> {
+  const removed = await db.transaction('rw', [db.vetVisits, db.photos], async () => {
     const visit = await db.vetVisits.get(id);
-    if (!visit) return;
+    if (!visit) return undefined;
+    const photos = (await db.photos.bulkGet(visit.photoIds)).filter((p): p is Photo => !!p);
     await db.photos.bulkDelete(visit.photoIds);
     await db.vetVisits.delete(id);
+    return { visit, photos };
   });
+  if (!removed) return nothingToRestore;
+  const { visit, photos } = removed;
+  return () =>
+    db.transaction('rw', [db.pets, db.vetVisits, db.photos], async () => {
+      if (!(await db.pets.get(visit.petId))) return;
+      await db.photos.bulkPut(photos);
+      await db.vetVisits.put(visit);
+    });
 }
 
 export const listVetVisits = (petId: string): Promise<VetVisit[]> =>

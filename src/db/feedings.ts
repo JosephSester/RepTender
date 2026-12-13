@@ -4,6 +4,7 @@ import type { Feeding, FeedingOutcome, Pet, Regurgitation } from '../domain/type
 import { isValidPushBackDays, MAX_PUSH_BACK_DAYS, pushBackOverride } from '../domain/feeding';
 import { db } from './db';
 import { newId, nowIso, ValidationError } from './ids';
+import { nothingToRestore, type Restore } from './restore';
 
 export interface LogFeedingInput {
   petId: string;
@@ -105,19 +106,25 @@ export async function logRegurgitation(input: LogRegurgitationInput): Promise<Re
 /**
  * Removes a meal's regurgitations and, per spec §7 rule 4, undoes the push-back override
  * they created (only if the pet's current override is still exactly that push-back).
- * Must run inside a transaction that includes db.pets and db.regurgitations.
+ * Returns what it removed, so a delete can be undone. Must run inside a transaction that
+ * includes db.pets and db.regurgitations.
  */
-async function removeRegurgitations(feedingId: string): Promise<void> {
+async function removeRegurgitations(feedingId: string): Promise<{ removed: Regurgitation[]; clearedOverride?: string }> {
   const linked = await db.regurgitations.where('feedingId').equals(feedingId).toArray();
-  if (linked.length === 0) return;
+  if (linked.length === 0) return { removed: [] };
   const pet = await db.pets.get(linked[0]!.petId);
+  let clearedOverride: string | undefined;
   if (pet?.nextFeedingOverride) {
     const undone = linked.some(
       (r) => r.pushBackDays && pet.nextFeedingOverride === pushBackOverride(parseISO(r.at), pet, r.pushBackDays),
     );
-    if (undone) await db.pets.update(pet.id, { nextFeedingOverride: undefined, updatedAt: nowIso() });
+    if (undone) {
+      clearedOverride = pet.nextFeedingOverride;
+      await db.pets.update(pet.id, { nextFeedingOverride: undefined, updatedAt: nowIso() });
+    }
   }
   await db.regurgitations.where('feedingId').equals(feedingId).delete();
+  return { removed: linked, clearedOverride };
 }
 
 export async function updateFeeding(
@@ -134,11 +141,30 @@ export async function updateFeeding(
   });
 }
 
-export async function deleteFeeding(id: string): Promise<void> {
-  await db.transaction('rw', [db.pets, db.feedings, db.regurgitations], async () => {
-    await removeRegurgitations(id);
+/**
+ * Deletes the meal and its regurgitations. The returned restore puts back the meal, its
+ * regurgitations and, only if this delete cleared it, the pet's push-back override.
+ */
+export async function deleteFeeding(id: string): Promise<Restore> {
+  const removed = await db.transaction('rw', [db.pets, db.feedings, db.regurgitations], async () => {
+    const feeding = await db.feedings.get(id);
+    if (!feeding) {
+      await removeRegurgitations(id); // orphans of a meal that is already gone
+      return undefined;
+    }
+    const { removed: regurgitations, clearedOverride } = await removeRegurgitations(id);
     await db.feedings.delete(id);
+    return { feeding, regurgitations, clearedOverride };
   });
+  if (!removed) return nothingToRestore;
+  const { feeding, regurgitations, clearedOverride } = removed;
+  return () =>
+    db.transaction('rw', [db.pets, db.feedings, db.regurgitations], async () => {
+      if (!(await db.pets.get(feeding.petId))) return;
+      await db.feedings.put(feeding);
+      await db.regurgitations.bulkPut(regurgitations);
+      if (clearedOverride) await db.pets.update(feeding.petId, { nextFeedingOverride: clearedOverride, updatedAt: nowIso() });
+    });
 }
 
 export const listFeedings = (petId: string): Promise<Feeding[]> =>

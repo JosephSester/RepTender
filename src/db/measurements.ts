@@ -2,6 +2,7 @@ import Dexie from 'dexie';
 import type { Measurement } from '../domain/types';
 import { db } from './db';
 import { newId, nowIso, requireDateKey, ValidationError } from './ids';
+import { deleteRow, type Restore } from './restore';
 
 export interface MeasurementInput {
   petId: string;
@@ -39,8 +40,9 @@ export async function logMeasurement(input: MeasurementInput): Promise<Measureme
   });
 }
 
-export async function deleteMeasurement(id: string): Promise<void> {
-  await db.measurements.delete(id);
+/** Deletes at once; the returned restore puts it back (the Undo toast). */
+export function deleteMeasurement(id: string): Promise<Restore> {
+  return deleteRow(db.measurements, id);
 }
 
 export const listMeasurements = (petId: string): Promise<Measurement[]> =>

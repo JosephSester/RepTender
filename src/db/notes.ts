@@ -2,6 +2,7 @@ import Dexie from 'dexie';
 import type { Note } from '../domain/types';
 import { db } from './db';
 import { newId, nowIso, requireDateTime, ValidationError } from './ids';
+import { deleteRow, type Restore } from './restore';
 
 export interface NoteInput {
   petId: string;
@@ -34,8 +35,9 @@ export async function updateNote(id: string, patch: Partial<Pick<Note, 'at' | 't
   if (!changed) throw new Error(`Note ${id} not found`);
 }
 
-export async function deleteNote(id: string): Promise<void> {
-  await db.notes.delete(id);
+/** Deletes at once; the returned restore puts it back (the Undo toast). */
+export function deleteNote(id: string): Promise<Restore> {
+  return deleteRow(db.notes, id);
 }
 
 export const listNotes = (petId: string): Promise<Note[]> =>

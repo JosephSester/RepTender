@@ -2,6 +2,7 @@ import Dexie from 'dexie';
 import type { HabitatReading, HabitatTargets } from '../domain/types';
 import { db } from './db';
 import { cleanText, newId, nowIso, requireDateTime, ValidationError } from './ids';
+import { deleteRow, type Restore } from './restore';
 
 export interface HabitatReadingInput {
   petId: string;
@@ -49,8 +50,9 @@ export async function logHabitatReading(input: HabitatReadingInput): Promise<Hab
   });
 }
 
-export async function deleteHabitatReading(id: string): Promise<void> {
-  await db.habitatReadings.delete(id);
+/** Deletes at once; the returned restore puts it back (the Undo toast). */
+export function deleteHabitatReading(id: string): Promise<Restore> {
+  return deleteRow(db.habitatReadings, id);
 }
 
 export const listHabitatReadings = (petId: string): Promise<HabitatReading[]> =>
