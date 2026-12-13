@@ -100,6 +100,8 @@ export default function WeightScreen({ now: fixedNow }: { now?: Date }) {
                   .join(' · ')}
               </div>
             </div>
+          </div>
+          <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setSheet(m)}>Edit</button>
             <button type="button" className="btn btn-danger" onClick={() => deleteEntry('measurement', () => deleteMeasurement(m.id))}>
               Delete

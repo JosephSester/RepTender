@@ -121,6 +121,8 @@ export default function HabitatScreen({ now: fixedNow }: { now?: Date }) {
               <b>{format(parseISO(r.at), 'EEE, MMM d · h:mm a')}</b>
               <div className="muted">{readingText(r)}</div>
             </div>
+          </div>
+          <div className="row" style={{ marginTop: 8, justifyContent: 'flex-end' }}>
             <button type="button" className="btn" onClick={() => setSheet(r)}>Edit</button>
             <button type="button" className="btn btn-danger" onClick={() => deleteEntry('reading', () => deleteHabitatReading(r.id))}>
               Delete
