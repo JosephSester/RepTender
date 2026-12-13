@@ -163,7 +163,13 @@ export async function deleteFeeding(id: string): Promise<Restore> {
       if (!(await db.pets.get(feeding.petId))) return;
       await db.feedings.put(feeding);
       await db.regurgitations.bulkPut(regurgitations);
-      if (clearedOverride) await db.pets.update(feeding.petId, { nextFeedingOverride: clearedOverride, updatedAt: nowIso() });
+      if (clearedOverride) {
+        // Only if nothing has been pushed back since the delete.
+        const current = await db.pets.get(feeding.petId);
+        if (current && current.nextFeedingOverride === undefined) {
+          await db.pets.update(feeding.petId, { nextFeedingOverride: clearedOverride, updatedAt: nowIso() });
+        }
+      }
     });
 }
 
