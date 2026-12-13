@@ -4,12 +4,21 @@ import { PUSH_SERVER_URL } from './pushApi';
 /** A failed call to the share API. `message` can be shown as is; `status` is the HTTP status (none when offline). */
 export class ShareApiError extends Error {
   status?: number;
-  constructor(message: string, status?: number) {
+  /** The server's own `error` text from the answer's JSON body, when it sent one (not meant to be shown). */
+  serverError?: string;
+  constructor(message: string, status?: number, serverError?: string) {
     super(message);
     this.name = 'ShareApiError';
     this.status = status;
+    this.serverError = serverError;
   }
 }
+
+/** What the server answers with (404) for an unknown share or a token it doesn't know: the share is stopped or this phone left it. */
+export const SHARE_NOT_FOUND = 'share not found';
+
+/** True only for the server's own "share not found" 404: any other 404 (a proxy, an older server) is an ordinary failure. */
+export const isShareGone = (err: unknown): boolean => err instanceof ShareApiError && err.status === 404 && err.serverError === SHARE_NOT_FOUND;
 
 /** Longer than the push calls: a sync can carry up to 2 MB on a weak connection. */
 export const SHARE_CALL_TIMEOUT_MS = 30_000;
@@ -100,23 +109,33 @@ async function call(path: string, init: RequestInit & { token?: string; json?: u
   if (token) headers.Authorization = `Bearer ${token}`;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), SHARE_CALL_TIMEOUT_MS);
-  let res: Response;
+  const unreachable = () => new ShareApiError("Couldn't reach the RepTender server. Check the internet connection and try again.");
   try {
-    res = await fetch(`${PUSH_SERVER_URL}${path}`, {
-      ...rest,
-      headers,
-      ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
-      cache: 'no-store',
-      signal: abort.signal,
-    });
-  } catch {
-    throw new ShareApiError("Couldn't reach the RepTender server. Check the internet connection and try again.");
+    let res: Response;
+    try {
+      res = await fetch(`${PUSH_SERVER_URL}${path}`, {
+        ...rest,
+        headers,
+        ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
+        cache: 'no-store',
+        signal: abort.signal,
+      });
+    } catch {
+      throw unreachable();
+    }
+    // The timer keeps running while the body is read: a body that never finishes must not hang the call.
+    const timedOut = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(unreachable())));
+    const readBody = async (): Promise<unknown> => Promise.race([res.json().catch(() => undefined), timedOut]);
+    if (!res.ok) {
+      const body = await readBody().catch(() => undefined);
+      const serverError = isObject(body) && isText(body.error) ? body.error : undefined;
+      throw new ShareApiError(`The RepTender server answered with an error (${res.status}). Please try again later.`, res.status, serverError);
+    }
+    if (res.status === 204) return undefined;
+    return await readBody();
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) throw new ShareApiError(`The RepTender server answered with an error (${res.status}). Please try again later.`, res.status);
-  if (res.status === 204) return undefined;
-  return res.json().catch(() => undefined);
 }
 
 function checked<T>(value: unknown, guard: (v: unknown) => v is T): T {

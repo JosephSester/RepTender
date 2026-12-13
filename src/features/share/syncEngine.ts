@@ -6,12 +6,12 @@ import {
 import { buildNotices, canonicalJson, byteLength, ENTRY_TABLES, rowKey, type Row } from '../../domain/shareRows';
 import type { Share, ShareMember } from '../../domain/types';
 import {
-  leaveShare, ShareApiError, stopShare, syncShareApi, type OutgoingChange, type RemoteRecord, type SyncRequest,
+  isShareGone, leaveShare, ShareApiError, stopShare, syncShareApi, type OutgoingChange, type RemoteRecord, type SyncRequest,
 } from '../../lib/shareApi';
 
-/** The server takes at most 500 changes and 2 MB per request; batches stay under both. */
+/** The server takes at most 500 changes and 2 MB per request; batches stay under both (and small, so a slow uplink finishes inside the server's 15 s request timeout). */
 export const MAX_BATCH_CHANGES = 500;
-export const MAX_BATCH_BYTES = 1_500_000;
+export const MAX_BATCH_BYTES = 512 * 1024;
 
 export type RoundResult = 'synced' | 'stopped' | 'left' | 'gone' | 'failed';
 
@@ -68,13 +68,13 @@ export async function pull(shareId: string, token: string, request: SyncRequest)
   return { records, seq: answer.seq, members: answer.members };
 }
 
-/** Leaves the share on the server; for the owner that stops it for everyone. Already gone (404) counts as done. */
+/** Leaves the share on the server; for the owner that stops it for everyone. Already gone (the server's "share not found") counts as done. */
 export async function leaveOnServer(share: Pick<Share, 'id' | 'token' | 'role'>): Promise<void> {
   try {
     if (share.role === 'owner') await stopShare(share.id, share.token);
     else await leaveShare(share.id, share.token);
   } catch (err) {
-    if (err instanceof ShareApiError && err.status === 404) return;
+    if (isShareGone(err)) return;
     throw err;
   }
 }
@@ -132,7 +132,7 @@ async function round(shareId: string): Promise<RoundResult> {
     const applied = await applyRecords(share.id, pulled.records, snapshot, { lastSeq: pulled.seq, members: pulled.members });
     return applied ? 'synced' : 'gone';
   } catch (err) {
-    if (err instanceof ShareApiError && err.status === 404) {
+    if (isShareGone(err)) {
       const share = await db.shares.get(shareId);
       if (!share) return 'gone';
       const owner = share.members.find((m) => m.role === 'owner');

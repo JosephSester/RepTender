@@ -13,7 +13,7 @@ import { pendingSignature } from '../../db/shares';
 import type { Pet } from '../../domain/types';
 import { createShare } from '../../lib/shareApi';
 import { mockShareServer, type ShareServer } from '../../test/shareServer';
-import { batches, MAX_BATCH_CHANGES, syncAllShares, syncShare } from './syncEngine';
+import { batches, MAX_BATCH_BYTES, MAX_BATCH_CHANGES, stopOrLeave, syncAllShares, syncShare } from './syncEngine';
 
 const ts = '2026-12-12T18:00:00.000Z';
 const DEVICE = '0123456789abcdef0123456789abcdef';
@@ -147,6 +147,14 @@ describe('sending', () => {
     expect(parts.flat()).toHaveLength(300);
     expect(batches([])).toEqual([[]]);
   });
+
+  it('keeps a request small enough for a slow uplink (512 KB)', () => {
+    expect(MAX_BATCH_BYTES).toBe(512 * 1024);
+    const big = (id: string) => ({ table: 'notes', id, row: { id, text: 'x'.repeat(10_000) } });
+    const parts = batches(Array.from({ length: 60 }, (_, i) => big(`n${i}`))); // about 600 KB
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(new TextEncoder().encode(JSON.stringify(part)).length).toBeLessThanOrEqual(MAX_BATCH_BYTES);
+  });
 });
 
 describe('receiving', () => {
@@ -273,6 +281,30 @@ describe('stopping and failures', () => {
     expect(await db.pets.get(noodle.id)).toBeDefined();
     expect(await pendingSignature()).toBeNull(); // nothing is shared any more
     expect(await syncShare(created.shareId)).toBe('gone');
+  });
+
+  it('a 404 that is not the server\'s "share not found" is a normal failure: nothing is marked stopped, the next round works', async () => {
+    const { shareId } = await shareAsOwner();
+    server.fail.sync = 404; // e.g. a proxy misroute or an older server: {"error":"forced"}
+    expect(await syncShare(shareId)).toBe('failed');
+    expect(await db.shares.get(shareId)).toMatchObject({ error: expect.any(String) });
+    expect((await db.shares.get(shareId))!.stoppedAt).toBeUndefined();
+    expect(await db.syncBase.count()).toBe(0);
+    server.fail.sync = undefined;
+    expect(await syncShare(shareId)).toBe('synced');
+    expect((await db.shares.get(shareId))!.error).toBeUndefined();
+  });
+
+  it('leaving does not count a foreign 404 as done, but the server\'s "share not found" is', async () => {
+    const { shareId } = await shareAsOwner();
+    const share = (await db.shares.get(shareId))!;
+    server.fail.stop = 404;
+    await expect(stopOrLeave(share)).rejects.toMatchObject({ status: 404 });
+    expect(await db.shares.get(shareId)).toBeDefined();
+    server.fail.stop = undefined;
+    server.shares.delete(shareId); // already gone: the server says "share not found"
+    await stopOrLeave(share);
+    expect(await db.shares.get(shareId)).toBeUndefined();
   });
 
   it('leaves the share when the pet is gone from this phone, never sending the deletes', async () => {

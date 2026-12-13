@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import {
-  createInvite, createShare, getShareInfo, joinShare, leaveShare, SHARE_CALL_TIMEOUT_MS, ShareApiError, stopShare, syncShareApi,
+  createInvite, createShare, getShareInfo, isShareGone, joinShare, leaveShare, SHARE_CALL_TIMEOUT_MS, ShareApiError, stopShare, syncShareApi,
 } from './shareApi';
 import { mockShareServer } from '../test/shareServer';
 
@@ -59,5 +59,38 @@ it('gives up on a call that hangs', async () => {
   const result = createInvite('a'.repeat(32), 't'.repeat(43)).catch((e: unknown) => e);
   await vi.advanceTimersByTimeAsync(SHARE_CALL_TIMEOUT_MS);
   expect(await result).toBeInstanceOf(ShareApiError);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('keeps the server\'s error text, and only its "share not found" 404 means the share is gone', async () => {
+  const server = mockShareServer();
+  const gone = await syncShareApi('a'.repeat(32), 't'.repeat(43), { since: 0, changes: [] }).catch((e: unknown) => e);
+  expect(gone).toMatchObject({ status: 404, serverError: 'share not found' });
+  expect(isShareGone(gone)).toBe(true);
+  server.fail.sync = 404; // the mock answers {"error":"forced"}
+  const other = await syncShareApi('a'.repeat(32), 't'.repeat(43), { since: 0, changes: [] }).catch((e: unknown) => e);
+  expect(other).toMatchObject({ status: 404, serverError: 'forced' });
+  expect(isShareGone(other)).toBe(false);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Not Found</html>', { status: 404 })));
+  const proxy = await getShareInfo('a'.repeat(32), 't'.repeat(43)).catch((e: unknown) => e);
+  expect(proxy).toMatchObject({ status: 404, serverError: undefined });
+  expect(isShareGone(proxy)).toBe(false);
+});
+
+it('gives up on an answer whose body never finishes', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) })));
+  const result = createInvite('a'.repeat(32), 't'.repeat(43)).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(SHARE_CALL_TIMEOUT_MS);
+  expect(await result).toMatchObject({ name: 'ShareApiError', message: expect.stringContaining("Couldn't reach the RepTender server") });
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('gives up on an error answer whose body never finishes', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: () => new Promise(() => {}) })));
+  const result = createInvite('a'.repeat(32), 't'.repeat(43)).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(SHARE_CALL_TIMEOUT_MS);
+  expect(await result).toMatchObject({ name: 'ShareApiError', status: 500 });
   expect(vi.getTimerCount()).toBe(0);
 });
