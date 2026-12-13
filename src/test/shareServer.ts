@@ -56,6 +56,8 @@ export function mockShareServer({ pageSize = 2000 }: { pageSize?: number } = {})
   const calls: ShareCall[] = [];
   const notices: { shareId: string; from: string; notices: unknown[]; to: string[] }[] = [];
   const fail: Record<string, number | undefined> = {};
+  /** `hooks.beforeSyncAnswer` runs after a sync's changes are stored and before the answer is made (a change on the phone meanwhile). */
+  const hooks: { beforeSyncAnswer?: () => Promise<void> } = {};
   let n = 0;
   const newHex = () => (++n).toString(16).padStart(32, '0');
   const newToken = () => `t${(++n).toString().padStart(42, '0')}`;
@@ -157,6 +159,7 @@ export function mockShareServer({ pageSize = 2000 }: { pageSize?: number } = {})
         const to = [...share.members].filter(([id, x]) => id !== memberId && x.pushDeviceId).map(([, x]) => x.pushDeviceId!);
         notices.push({ shareId: share.id, from: memberId, notices: sent, to });
       }
+      await hooks.beforeSyncAnswer?.();
       return json(200, answer(share, Number(body!.since)));
     }
     if (route === 'leave') {
@@ -178,6 +181,7 @@ export function mockShareServer({ pageSize = 2000 }: { pageSize?: number } = {})
     calls,
     notices,
     fail,
+    hooks,
     fetchMock,
     /** Calls of one route. */
     routeCalls: (route: string) => calls.filter((c) => c.route === route),
