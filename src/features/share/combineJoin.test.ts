@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Blob as NodeBlob } from 'node:buffer';
 import { db, resetDb } from '../../db/db';
 import { createPet } from '../../db/pets';
-import { logFeeding } from '../../db/feedings';
+import { logFeeding, logRegurgitation } from '../../db/feedings';
 import { logPoop } from '../../db/poops';
-import { addNote } from '../../db/notes';
+import { addNote, deleteNote } from '../../db/notes';
 import { savePhoto } from '../../db/photos';
 import { createVetVisit } from '../../db/vetVisits';
 import { completeCareTask, createCareTask } from '../../db/care';
@@ -147,5 +147,84 @@ describe('Combine both', () => {
     expect((await db.notes.toArray()).map((n) => n.text)).toEqual(['Dad: shed soon']);
     expect(await db.vetVisits.count()).toBe(0);
     expect(await db.photos.count()).toBe(1); // the pet photo only
+  });
+});
+
+describe('Combine both, edges', () => {
+  it('a rejoin (same pet id) takes the share’s version, drops what the share deleted, and sends only the new row', async () => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    const visit = await createVetVisit({ petId: noodle.id, date: '2026-12-01', clinic: 'Vets', photoIds: [] });
+    const note = await addNote({ petId: noodle.id, at: at(3, 9), text: 'shared note' });
+    const doomed = await addNote({ petId: noodle.id, at: at(3, 10), text: 'will be deleted' });
+    await startSharing(noodle.id, 'Dad');
+    await shareWorkIdle();
+    const shareId = (await db.shares.toArray())[0]!.id;
+    await deleteNote(doomed.id);
+    expect(await syncShare(shareId)).toBe('synced');
+    const petRow = await db.pets.get(noodle.id);
+
+    // Alex's phone: an old copy of Noodle (same ids), edited, with a photo and one new entry.
+    await resetDb();
+    await db.pets.add({ ...petRow!, name: 'Noods local' });
+    const p = await photo();
+    await db.vetVisits.add({ ...visit, photoIds: [p] });
+    await db.notes.add({ ...note, text: 'edited locally' });
+    await db.notes.add({ ...doomed });
+    const own = await logPoop({ petId: noodle.id, at: at(5, 9), kind: 'runny' });
+    const pending = await findSharedPet(server.makeCode(shareId), 'Alex');
+    expect(pending.petId).toBe(noodle.id);
+    await completeJoin(pending, noodle.id, 'combine');
+
+    expect(await db.pets.get(noodle.id)).toMatchObject({ name: 'Noodle' });
+    expect(await db.notes.get(note.id)).toMatchObject({ text: 'shared note' });
+    expect(await db.notes.get(doomed.id)).toBeUndefined();
+    expect(await db.vetVisits.get(visit.id)).toMatchObject({ photoIds: [p] }); // the returning visit keeps its photo
+    expect(await db.photos.get(p)).toBeDefined();
+    expect(await syncShare(pending.shareId)).toBe('synced');
+    expect(lastSync().changes.map((c) => `${c.table}:${c.id}`)).toEqual([`poops:${own.id}`]);
+    expect(lastSync()).not.toHaveProperty('notices');
+    expect(await pendingSignature()).toBe('');
+  });
+
+  it('a duplicate vet visit hands its photo to the received visit', async () => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    const dadVisit = await createVetVisit({ petId: noodle.id, date: '2026-12-05', clinic: 'Dad clinic', photoIds: [] });
+    const invite = await startSharing(noodle.id, 'Dad');
+    await shareWorkIdle();
+
+    await resetDb();
+    const noods = await createPet({ name: 'Noods', species: 'Corn Snake', feedingIntervalDays: 10 });
+    const p = await photo();
+    const mine = await createVetVisit({ petId: noods.id, date: '2026-12-05', clinic: 'Alex clinic', photoIds: [p] });
+    const before = await db.photos.count();
+    const pending = await findSharedPet(invite.code, 'Alex');
+    await completeJoin(pending, noods.id, 'combine');
+
+    expect(await db.vetVisits.get(mine.id)).toBeUndefined();
+    expect(await db.vetVisits.toArray()).toHaveLength(1);
+    expect(await db.vetVisits.get(dadVisit.id)).toMatchObject({ photoIds: [p] });
+    expect(await db.photos.get(p)).toBeDefined();
+    expect(await db.photos.count()).toBe(before);
+  });
+
+  it('a regurgitation on a deduplicated feeding follows the received feeding and is sent without a notice', async () => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    const dadMeal = await logFeeding({ petId: noodle.id, at: at(1, 18), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate' });
+    const invite = await startSharing(noodle.id, 'Dad');
+    await shareWorkIdle();
+
+    await resetDb();
+    const noods = await createPet({ name: 'Noods', species: 'Corn Snake', feedingIntervalDays: 10 });
+    const meal = await logFeeding({ petId: noods.id, at: at(1, 20), foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate' });
+    const reg = await logRegurgitation({ petId: noods.id, feedingId: meal.id, at: at(2, 7), pushBackDays: null });
+    const pending = await findSharedPet(invite.code, 'Alex');
+    await completeJoin(pending, noods.id, 'combine');
+
+    expect(await db.feedings.get(meal.id)).toBeUndefined();
+    expect(await db.regurgitations.get(reg.id)).toMatchObject({ feedingId: dadMeal.id, petId: noodle.id });
+    expect(await syncShare(pending.shareId)).toBe('synced');
+    expect(lastSync().changes.map((c) => `${c.table}:${c.id}`)).toEqual([`regurgitations:${reg.id}`]);
+    expect(lastSync()).not.toHaveProperty('notices');
+    expect(await pendingSignature()).toBe('');
   });
 });
