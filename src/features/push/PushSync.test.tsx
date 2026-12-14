@@ -152,4 +152,6 @@ it('sends the full list when notifications are turned on again after the phone s
     [iso(24, 18), 'Feed Noodle · 1 Pinky mouse'],
     [iso(25, 9), 'Noodle is 1 day late'],
   ]);
+  await pause();
+  expect(puts()).toHaveLength(2);
 });
