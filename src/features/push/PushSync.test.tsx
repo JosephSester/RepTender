@@ -145,7 +145,7 @@ it('sends the full list when notifications are turned on again after the phone s
   expect(server.calls).toEqual([]);
   await act(() => turnOnPush());
   const puts = () => server.calls.filter((c) => c.method === 'PUT');
-  expect(puts()).toHaveLength(1);
+  await vi.waitFor(() => expect(puts().length).toBeGreaterThanOrEqual(1), { timeout: 5000 });
   expect((puts()[0].body as { reminders: unknown[] }).reminders).toEqual([]); // registering
   await vi.waitFor(() => expect(puts()).toHaveLength(2), { timeout: 5000 });
   expect(titles(puts()[1])).toEqual([

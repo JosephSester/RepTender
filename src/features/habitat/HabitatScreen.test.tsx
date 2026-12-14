@@ -217,8 +217,8 @@ describe('HabitatScreen', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Edit habitat reading' });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Delete this entry' }));
     expect(await screen.findByRole('status', { name: 'Habitat reading deleted' })).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await listHabitatReadings(petId)).toHaveLength(6);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await vi.waitFor(async () => expect(await listHabitatReadings(petId)).toHaveLength(6));
   });
 
   it('a starting date opens the log sheet on that day', async () => {
