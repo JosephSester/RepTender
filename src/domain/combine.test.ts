@@ -47,6 +47,42 @@ describe('planCombine', () => {
     expect(plan.orphanPhotos).toEqual([]);
   });
 
+  it('treats a measurement as a duplicate only on the same day and of the same kind', () => {
+    const local = rows({
+      measurements: [
+        { id: 'm1', petId: MINE, date: '2026-12-04', weightG: 300 }, // Dad has a length that day: a different entry
+        { id: 'm2', petId: MINE, date: '2026-12-06', weightG: 320 }, // Dad has a weight that day
+        { id: 'm3', petId: MINE, date: '2026-12-06', weightG: 330 }, // the weight was already absorbed: kept
+      ],
+    });
+    const received = rows({
+      measurements: [
+        { id: 'M1', petId: SHARED, date: '2026-12-04', lengthMm: 900 },
+        { id: 'M2', petId: SHARED, date: '2026-12-06', weightG: 310 },
+      ],
+    });
+    const plan = planCombine(local, received, new Set(), SHARED);
+    expect(dropped(plan)).toEqual(['measurements:m2']);
+    expect(kept(plan)).toEqual(['measurements:m1', 'measurements:m3']);
+  });
+
+  it('never merges an active care task into an archived received task of the same name', () => {
+    const local = rows({
+      careTasks: [{ id: 't1', petId: MINE, name: 'Mist' }, { id: 't2', petId: MINE, name: 'Clean', archivedAt: at(3, 9) }],
+      careCompletions: [{ id: 'c1', petId: MINE, taskId: 't1', at: at(4, 7) }],
+    });
+    const received = rows({
+      careTasks: [
+        { id: 'T1', petId: SHARED, name: 'Mist', archivedAt: at(2, 9) },
+        { id: 'T2', petId: SHARED, name: 'Clean', archivedAt: at(2, 9) },
+      ],
+    });
+    const plan = planCombine(local, received, new Set(), SHARED);
+    expect(dropped(plan)).toEqual(['careTasks:t2']); // archived meets archived: the same task
+    expect(kept(plan)).toEqual(['careTasks:t1', 'careCompletions:c1']);
+    expect(plan.keep.find((k) => k.table === 'careCompletions')!.row.taskId).toBe('t1');
+  });
+
   it('lets each received row absorb one local row only', () => {
     const local = rows({ poops: [{ id: 'p1', petId: MINE, at: at(2, 8), kind: 'normal' }, { id: 'p2', petId: MINE, at: at(2, 9), kind: 'normal' }] });
     const received = rows({ poops: [{ id: 'P1', petId: SHARED, at: at(2, 7), kind: 'normal' }] });

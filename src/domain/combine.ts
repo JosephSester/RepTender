@@ -47,8 +47,10 @@ function matchKey(table: CombineTable, row: Row): string {
       return JSON.stringify([dayOf(row), row.foodItem, row.outcome]);
     case 'poops':
       return JSON.stringify([dayOf(row), row.kind]);
-    case 'sheds':
     case 'measurements':
+      // Same day and same kind: a weight and a length on one day are two entries.
+      return JSON.stringify([dayOf(row), row.weightG !== undefined, row.lengthMm !== undefined]);
+    case 'sheds':
     case 'vetVisits':
       return JSON.stringify([dayOf(row)]);
     case 'habitatReadings':
@@ -56,7 +58,7 @@ function matchKey(table: CombineTable, row: Row): string {
     case 'notes':
       return JSON.stringify([dayOf(row), text(row.text)]);
     case 'careTasks':
-      return JSON.stringify([text(row.name).toLowerCase()]);
+      return JSON.stringify([text(row.name).toLowerCase(), Boolean(row.archivedAt)]);
     case 'careCompletions':
       return JSON.stringify([row.taskId, dayOf(row)]);
     case 'regurgitations':
@@ -139,7 +141,11 @@ export function planCombine(local: CombineRows, received: CombineRows, gone: Rea
         continue;
       }
 
-      const candidates = pool.get(matchKey(table, row));
+      let candidates = pool.get(matchKey(table, row));
+      // An active task never merges into an archived received one; an archived one may merge into either.
+      if (table === 'careTasks' && !candidates?.length && row.archivedAt) {
+        candidates = pool.get(matchKey(table, { ...row, archivedAt: undefined }));
+      }
       const match = candidates?.shift();
       if (match) {
         drop(table, id);
