@@ -1,6 +1,7 @@
 import { db } from '../../db/db';
 import { deletePet } from '../../db/pets';
 import { activeShareFor, applyRecords, shareTables } from '../../db/shares';
+import { combineIntoShare } from '../../db/combine';
 import { validRow } from '../../db/backupSchema';
 import { isShareableId, withLocalFields } from '../../domain/shareRows';
 import type { Share } from '../../domain/types';
@@ -71,11 +72,15 @@ export const cancelJoin = (pending: PendingJoin): Promise<void> =>
     await leaveShare(pending.shareId, pending.token).catch(() => {});
   });
 
+/** What happens to the records of the pet a join goes in place of (Plan 7): kept next to the sharer's, or replaced. */
+export type JoinMode = 'combine' | 'replace';
+
 /**
  * Join (spec §2.4): writes the shared pet with the owner's ids and its history. With `replacePetId`, that local pet's
- * records are deleted first (the owner's data wins) and its photo becomes the shared pet's photo. Returns the pet id.
+ * photo becomes the shared pet's photo, and its records are either deleted first (`replace`: the owner's data wins)
+ * or kept next to the owner's (`combine`, Plan 7: duplicates skipped, the owner's pet details win). Returns the pet id.
  */
-export function completeJoin(pending: PendingJoin, replacePetId?: string): Promise<string> {
+export function completeJoin(pending: PendingJoin, replacePetId?: string, mode: JoinMode = 'replace'): Promise<string> {
   return exclusive(async () => {
     const share: Share = {
       id: pending.shareId, petId: pending.petId, memberId: pending.memberId, token: pending.token, role: 'member', myName: pending.myName,
@@ -84,6 +89,14 @@ export function completeJoin(pending: PendingJoin, replacePetId?: string): Promi
     await db.transaction('rw', shareTables(), async () => {
       if (replacePetId !== pending.petId && (await db.pets.get(pending.petId))) {
         throw new ShareError(`This phone already has a copy of ${pending.petName}. Choose it under "Is this one of your pets?".`);
+      }
+      if (replacePetId && mode === 'combine') {
+        const photoId = (await db.pets.get(replacePetId))?.photoId;
+        await db.shares.where('petId').anyOf([replacePetId, pending.petId]).delete(); // old "stopped" notes
+        await db.shares.add(share);
+        await combineIntoShare(share, pending.pulled, replacePetId);
+        if (photoId && (await db.pets.get(pending.petId))) await db.pets.update(pending.petId, { photoId });
+        return;
       }
       let photoId: string | undefined;
       const visitPhotos = new Map<string, string[]>(); // vet visit id -> this phone's photos of it
