@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Blob as NodeBlob } from 'node:buffer';
 import { renderAt } from '../../test/render';
@@ -41,6 +41,12 @@ function dadSharedNoodle() {
     { table: 'feedings', id: meal.id, row: meal },
   ]);
   return { ...created, petId, code: server.makeCode(created.shareId) };
+}
+
+/** The labels of the radios in the "Is this one of your pets?" group. */
+async function petChoices() {
+  const radios = within(await screen.findByRole('radiogroup', { name: 'Is this one of your pets?' })).getAllByRole('radio');
+  return { radios, labels: radios.map((r) => r.closest('label')!.textContent) };
 }
 
 async function findPet(code: string, name = 'Alex') {
@@ -104,6 +110,31 @@ describe('joining as a new pet', () => {
 });
 
 describe('joining in place of a pet already on this phone', () => {
+  it('offers Combine with Dad’s first, and Join keeps both histories and this phone’s photo', async () => {
+    const dad = dadSharedNoodle();
+    const photoId = await savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 1, height: 1 });
+    const mine = await createPet({ name: 'Noods', species: 'Corn Snake', feedingIntervalDays: 10, photoId });
+    await logFeeding({ petId: mine.id, at: ts, foodItem: 'Rat', quantity: 1, outcome: 'ate' });
+    await logFeeding({ petId: mine.id, at: ts, foodItem: 'Pinky mouse', quantity: 1, outcome: 'ate' }); // same day as Dad's
+    await addNote({ petId: mine.id, at: ts, text: 'mine' });
+    const user = await findPet(dad.code);
+    await user.click(await screen.findByRole('radio', { name: "Yes, it's my Noods" }));
+    expect(screen.getByText("What about Noods's records on this phone?")).toBeInTheDocument();
+    const group = screen.getByRole('radiogroup', { name: "What about Noods's records on this phone?" });
+    expect(within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(["Combine with Dad's", "Use Dad's only"]);
+    expect(screen.getByRole('radio', { name: "Combine with Dad's" })).toBeChecked();
+    expect(screen.getByRole('note')).toHaveTextContent(
+      "Your entries and Dad's are kept together. Dad's pet details are used (name, feeding schedule, habitat targets). Your pet photo stays. Entries you both logged on the same day are kept once.",
+    );
+    expect(screen.queryByRole('button', { name: 'Export backup' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Join' }));
+    expect(await screen.findByRole('heading', { name: 'Noodle' })).toBeInTheDocument();
+    expect(await db.pets.get(mine.id)).toBeUndefined();
+    expect(await db.pets.get(dad.petId)).toMatchObject({ name: 'Noodle', feedingIntervalDays: 7, photoId });
+    expect((await db.notes.toArray()).map((n) => [n.text, n.petId])).toEqual([['mine', dad.petId]]);
+    expect((await db.feedings.toArray()).map((f) => f.foodItem).sort()).toEqual(['Pinky mouse', 'Rat']);
+  });
+
   it('replaces that pet’s records with Dad’s, keeps its photo, and warns first', async () => {
     const dad = dadSharedNoodle();
     const photoId = await savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 1, height: 1 });
@@ -112,6 +143,7 @@ describe('joining in place of a pet already on this phone', () => {
     await addNote({ petId: mine.id, at: ts, text: 'mine' });
     const user = await findPet(dad.code);
     await user.click(await screen.findByRole('radio', { name: "Yes, it's my Noods" }));
+    await user.click(screen.getByRole('radio', { name: "Use Dad's only" }));
     expect(screen.getByRole('note')).toHaveTextContent("Your Noods's records on this phone will be replaced by Dad's. Your pet photo stays.");
     expect(screen.getByRole('button', { name: 'Export backup' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Join' }));
@@ -128,12 +160,25 @@ describe('joining in place of a pet already on this phone', () => {
     const mine = await createPet({ name: ' noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
     const old = await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
     await archivePet(old.id);
-    await findPet(dad.code);
-    const radios = await screen.findAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['No, add it as a new pet', "Yes, it's my noodle"]);
+    const user = await findPet(dad.code);
+    const { radios, labels } = await petChoices();
+    expect(labels).toEqual(['No, add it as a new pet', "Yes, it's my noodle"]);
     expect(radios[1]).toBeChecked();
+    expect(screen.getByRole('radio', { name: "Combine with Dad's" })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: "Use Dad's only" }));
     expect(screen.getByRole('note')).toHaveTextContent('Make a backup first if you want to keep a copy.');
     expect(mine.id).not.toBe(dad.petId);
+  });
+
+  it('"No, add it as a new pet" shows neither option', async () => {
+    const dad = dadSharedNoodle();
+    await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    const user = await findPet(dad.code);
+    expect(await screen.findByRole('radio', { name: "Combine with Dad's" })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'No, add it as a new pet' }));
+    expect(screen.queryByRole('radio', { name: "Combine with Dad's" })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: "Use Dad's only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('joining the same pet again (after it was stopped) can only replace that pet', async () => {
@@ -141,9 +186,11 @@ describe('joining in place of a pet already on this phone', () => {
     await db.pets.add({ ...(server.row(dad.shareId, 'pets', dad.petId) as object), id: dad.petId } as never);
     await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
     await findPet(dad.code);
-    const radios = await screen.findAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(["Yes, it's my Noodle"]);
+    const { radios, labels } = await petChoices();
+    expect(labels).toEqual(["Yes, it's my Noodle"]);
     expect(radios[0]).toBeChecked();
+    expect(screen.getByRole('radio', { name: "Combine with Dad's" })).toBeChecked(); // the choice is offered for a rejoin too
+    expect(screen.getByRole('radio', { name: "Use Dad's only" })).not.toBeChecked();
   });
 });
 
@@ -157,7 +204,8 @@ describe('joining the same pet again keeps its own vet photos', () => {
     const { photoIds: keptPhotos, ...shared } = kept;
     server.remoteSync(dad.shareId, dad.memberId, [{ table: 'vetVisits', id: kept.id, row: shared as never }]);
     const user = await findPet(dad.code);
-    await user.click(await screen.findByRole('button', { name: 'Join' }));
+    await user.click(await screen.findByRole('radio', { name: "Use Dad's only" }));
+    await user.click(screen.getByRole('button', { name: 'Join' }));
     await screen.findByRole('heading', { name: 'Noodle' });
     expect(await db.vetVisits.get(kept.id)).toMatchObject({ clinic: 'Exotic Vets', photoIds: keptPhotos });
     expect(await db.photos.get(keptPhotos[0]!)).toBeDefined();
@@ -213,8 +261,8 @@ describe('a share this phone already has', () => {
     await createPet({ name: 'Ziggy', species: 'Leopard Gecko', feedingIntervalDays: 3 });
     await db.shares.add({ id: 'c'.repeat(32), petId: shared.id, memberId: 'm'.repeat(32), token: 't'.repeat(43), role: 'owner', myName: 'Me', lastSeq: 0, members: [], names: {} });
     await findPet(dad.code);
-    const radios = await screen.findAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['No, add it as a new pet', "Yes, it's my Ziggy"]);
+    const { labels } = await petChoices();
+    expect(labels).toEqual(['No, add it as a new pet', "Yes, it's my Ziggy"]);
   });
 });
 

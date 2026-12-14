@@ -32,3 +32,10 @@
   gap: 10px;
   padding: 8px 0;
 }
+/* Plan 7: the explanation under the chosen "What about …'s records" option. */
+.choice-note {
+  margin: 0 0 8px 30px;
+}
+.choice-note .setting-note {
+  margin-top: 0;
+}

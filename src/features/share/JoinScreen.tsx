@@ -7,7 +7,7 @@ import type { Pet } from '../../domain/types';
 import { Card } from '../../ui/Card';
 import { Field } from '../../ui/Field';
 import { ExportBackupButton } from '../backup/ExportBackupButton';
-import { cancelJoin, completeJoin, findSharedPet, type PendingJoin } from './joinActions';
+import { cancelJoin, completeJoin, findSharedPet, type JoinMode, type PendingJoin } from './joinActions';
 import { defaultName, MAX_NAME, shareErrorText } from './shareActions';
 import './share.css';
 
@@ -38,6 +38,7 @@ export default function JoinScreen() {
   const [pending, setPending] = useState<PendingJoin>();
   const [candidates, setCandidates] = useState<Pet[]>([]);
   const [choice, setChoice] = useState(NEW);
+  const [mode, setMode] = useState<JoinMode>('combine');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
@@ -87,7 +88,7 @@ export default function JoinScreen() {
   const join = () =>
     run(async () => {
       if (!pending) return;
-      const petId = await completeJoin(pending, choice === NEW ? undefined : choice);
+      const petId = await completeJoin(pending, choice === NEW ? undefined : choice, mode);
       pendingRef.current = undefined;
       navigate(`/pets/${petId}`, { replace: true });
     });
@@ -165,13 +166,37 @@ export default function JoinScreen() {
           )}
 
           {replacing && (
-            <Card role="note">
-              <p style={{ marginTop: 0 }}>
-                {`Your ${replacing.name}'s records on this phone will be replaced by ${pending.ownerName}'s. Your pet photo stays.`}
-              </p>
-              <p className="muted setting-note">Make a backup first if you want to keep a copy.</p>
-              <ExportBackupButton />
-            </Card>
+            <>
+              <div className="label">{`What about ${replacing.name}'s records on this phone?`}</div>
+              <Card>
+                <div className="choice-list" role="radiogroup" aria-label={`What about ${replacing.name}'s records on this phone?`}>
+                  <label>
+                    <input type="radio" name="mode" value="combine" checked={mode === 'combine'} onChange={() => setMode('combine')} />
+                    {`Combine with ${pending.ownerName}'s`}
+                  </label>
+                  {mode === 'combine' && (
+                    <div role="note" className="choice-note">
+                      <p className="muted setting-note">
+                        {`Your entries and ${pending.ownerName}'s are kept together. ${pending.ownerName}'s pet details are used (name, feeding schedule, habitat targets). Your pet photo stays. Entries you both logged on the same day are kept once.`}
+                      </p>
+                    </div>
+                  )}
+                  <label>
+                    <input type="radio" name="mode" value="replace" checked={mode === 'replace'} onChange={() => setMode('replace')} />
+                    {`Use ${pending.ownerName}'s only`}
+                  </label>
+                  {mode === 'replace' && (
+                    <div role="note" className="choice-note">
+                      <p style={{ marginTop: 0 }}>
+                        {`Your ${replacing.name}'s records on this phone will be replaced by ${pending.ownerName}'s. Your pet photo stays.`}
+                      </p>
+                      <p className="muted setting-note">Make a backup first if you want to keep a copy.</p>
+                      <ExportBackupButton />
+                    </div>
+                  )}
+                </div>
+              </Card>
+            </>
           )}
 
           {alert}
