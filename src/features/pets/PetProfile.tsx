@@ -11,7 +11,6 @@ import { useNow } from '../../ui/useNow';
 import { buildMonthMarks, entryDays } from '../../domain/calendar';
 import { dueStatus, lastMeal, nextFeedingDue, statusLabel } from '../../domain/feeding';
 import { formatAge } from '../../domain/age';
-import type { ParentRef, Pet } from '../../domain/types';
 import { usePetDetail } from './usePetDetail';
 import { usePetHusbandry } from './usePetHusbandry';
 import { husbandryTiles, sizeStats, type TileKey } from './husbandrySummary';
@@ -24,12 +23,12 @@ import DaySheet from '../day/DaySheet';
 import { useUnits } from '../settings/useUnits';
 import { activeShareFor, removeShareLocal, stoppedShareFor } from '../../db/shares';
 import { TONE } from './PetsHome';
+import { GeneticsCard, ParentsCard } from './GeneticsCards';
 import './profile.css';
 
 const SEX = { female: '♀ Female', male: '♂ Male', unknown: '' } as const;
 const ORIGIN = { captive_bred: 'Captive bred', wild_caught: 'Wild caught', unknown: '' } as const;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const parentText = (p?: ParentRef) => [p?.name, p?.morph].filter(Boolean).join(' · ');
 
 type QuickSheet = 'feed' | 'regurg' | 'poop' | 'shed';
 
@@ -170,6 +169,9 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
         </div>
       </Card>
 
+      <GeneticsCard pet={pet} />
+      <ParentsCard pet={pet} />
+
       <div className="label">Quick log</div>
       <div className="quick-log">
         {QUICK_LOG.map((q) => (
@@ -198,7 +200,6 @@ export default function PetProfile({ now: fixedNow }: { now?: Date }) {
         <Stat label="Age" value={pet.birthDate ? formatAge(pet.birthDate, now, pet.birthDateApprox) : '—'} />
       </div>
 
-      <Lineage pet={pet} />
       {(pet.acquiredFrom || pet.acquiredDate || pet.pricePaid !== undefined) && (
         <>
           <div className="label">From</div>
@@ -240,20 +241,5 @@ function Stat({ label, value }: { label: string; value: string }) {
       <span className="muted">{label}</span>
       <b>{value}</b>
     </div>
-  );
-}
-
-function Lineage({ pet }: { pet: Pet }) {
-  const sire = parentText(pet.sire);
-  const dam = parentText(pet.dam);
-  if (!sire && !dam) return null;
-  return (
-    <>
-      <div className="label">Lineage</div>
-      <Card>
-        {sire && <div className="row"><span className="grow">♂ Sire</span><b>{sire}</b></div>}
-        {dam && <div className="row"><span className="grow">♀ Dam</span><b>{dam}</b></div>}
-      </Card>
-    </>
   );
 }

@@ -21,4 +21,32 @@ describe('petFormModel', () => {
     expect(input.sire).toBeUndefined();
     expect(input.dam).toBeUndefined();
   });
+
+  it('keeps genes, parents\' genes, photos and links through an edit', () => {
+    const full: Pet = {
+      ...pet,
+      genes: [{ name: 'Amel', level: 'visual' }],
+      sire: { name: 'Apollo', petId: 'p-apollo', photoId: 'ph-s', genes: [{ name: 'Anery', level: 'het', percent: 66 }] },
+      dam: { photoId: 'ph-d' },
+    };
+    const input = toInput(toForm(full));
+    expect(input.genes).toStrictEqual(full.genes);
+    expect(input.sire).toStrictEqual(full.sire);
+    expect(input.dam).toStrictEqual(full.dam);
+  });
+
+  it('leaves a never-set list absent and keeps an emptied one as []', () => {
+    const never = toInput(toForm(pet));
+    expect('genes' in never).toBe(false);
+    expect('genes' in never.sire!).toBe(false);
+    const emptied = toInput(toForm({ ...pet, genes: [], sire: { name: 'Apollo', genes: [] } }));
+    expect(emptied.genes).toStrictEqual([]);
+    expect(emptied.sire).toStrictEqual({ name: 'Apollo', genes: [] });
+  });
+
+  it('keeps a parent whose genes were emptied and who has no name or morph', () => {
+    const input = toInput(toForm({ ...pet, sire: { genes: [] }, dam: {} }));
+    expect(input.sire).toStrictEqual({ genes: [] });
+    expect(input.dam).toBeUndefined();
+  });
 });

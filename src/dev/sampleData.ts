@@ -10,7 +10,10 @@ import { createVetVisit } from '../db/vetVisits';
 import { addNote } from '../db/notes';
 import { dateKey } from '../domain/dates';
 import { tempToC } from '../domain/units';
-import type { FeedingOutcome, ShedQuality } from '../domain/types';
+import type { FeedingOutcome, Gene, ShedQuality } from '../domain/types';
+
+const visual = (...names: string[]): Gene[] => names.map((name) => ({ name, level: 'visual' }));
+const het = (...names: string[]): Gene[] => names.map((name) => ({ name, level: 'het' }));
 
 /** Dev builds only: the four pets from the approved mockups, with history relative to `now`. */
 export async function loadSampleData(now: Date = new Date()): Promise<void> {
@@ -32,7 +35,22 @@ export async function loadSampleData(now: Date = new Date()): Promise<void> {
   const noodle = await createPet({
     name: 'Noodle', species: 'Corn Snake', morph: 'Amel', sex: 'female', origin: 'captive_bred',
     birthDate: dateKey(subMonths(now, 8)), feedingIntervalDays: 5, usualFoodItem: 'Pinky mouse',
-    sire: { name: 'Apollo', morph: 'Amel' }, dam: { name: 'Juniper', morph: 'Anery' },
+    genes: [
+      ...het('Sunkissed', 'Caramel', 'Anerythristic', 'Hypo', 'Amelanistic', 'Ultra'),
+      { name: 'Lavender', level: 'het', percent: 66 },
+      { name: 'Motley', level: 'possible_het' },
+      { name: 'Stripe', level: 'possible_het' },
+      { name: 'Diffused', level: 'possible_het' },
+    ],
+    sire: {
+      name: 'Apollo', morph: 'Amel',
+      genes: [
+        ...visual('Hypo', 'Anerythristic', 'Masque'),
+        ...het('Lavender'),
+        ...['Motley', 'Stripe', 'Diffused'].map((name): Gene => ({ name, level: 'het', percent: 50 })),
+      ],
+    },
+    dam: { name: 'Juniper', morph: 'Anery', genes: [...visual('Caramel', 'Sunkissed'), ...het('Amelanistic', 'Ultra', 'Lavender')] },
     acquiredFrom: 'Scales & Tails Reptiles', acquiredDate: dateKey(subMonths(now, 7)), pricePaid: 65,
     description: 'Calm, great eater. Likes the cork bark hide on the warm side.',
   });

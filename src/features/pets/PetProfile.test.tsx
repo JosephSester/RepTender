@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PetProfile from './PetProfile';
 import { resetDb } from '../../db/db';
-import { createPet } from '../../db/pets';
+import { createPet, getPet } from '../../db/pets';
+import { savePhoto } from '../../db/photos';
 import { logFeeding } from '../../db/feedings';
 import { logShed } from '../../db/sheds';
 import { logPoop } from '../../db/poops';
@@ -30,6 +31,13 @@ function renderProfile(id: string) {
 
 beforeEach(async () => {
   await resetDb();
+  // jsdom cannot make URLs for blobs read back from fake-indexeddb.
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('PetProfile', () => {
@@ -155,3 +163,90 @@ describe('PetProfile', () => {
     expect(screen.getByText('42 g')).toBeInTheDocument();
   });
 });
+
+const chips = (name: string) => within(screen.getByRole('list', { name })).getAllByRole('listitem').map((li) => li.textContent);
+const base = { name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5 };
+
+describe('PetProfile genetics and parents', () => {
+  it('shows both cards under the calendar', async () => {
+    const photoId = await savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 4, height: 3 });
+    const p = await createPet({
+      ...base,
+      genes: [
+        { name: 'Motley', level: 'possible_het' },
+        { name: 'Sunkissed', level: 'het' },
+        { name: 'Hypo', level: 'visual' },
+        { name: 'Lavender', level: 'het', percent: 66 },
+      ],
+      sire: { name: 'Apollo', morph: 'Amel', genes: [{ name: 'Amel', level: 'visual' }] },
+      dam: { photoId },
+    });
+    renderProfile(p.id);
+
+    const genetics = await screen.findByRole('region', { name: 'Genetics' });
+    expect(chips('Genes')).toEqual(['Hypo', 'Sunkissed · het', 'Lavender · 66% het', 'Motley · poss het']);
+    for (const text of ['Shows (visual)', 'Carries (het)', 'Might carry']) {
+      expect(within(genetics).getByText(text)).toBeInTheDocument();
+    }
+    const parents = screen.getByRole('region', { name: 'Parents' });
+    expect(within(parents).getByText('♂ Sire')).toBeInTheDocument();
+    expect(within(parents).getByText('Apollo · Amel')).toBeInTheDocument();
+    expect(within(parents).getByText('♀ Dam')).toBeInTheDocument();
+    expect(chips('Sire genes')).toEqual(['Amel']);
+    await vi.waitFor(() => expect(parents.querySelector('img')).not.toBeNull());
+    expect(screen.queryByText('Lineage')).not.toBeInTheDocument();
+
+    const calendar = screen.getByText('November 2026').closest('.card')!;
+    expect(calendar.nextElementSibling).toBe(genetics);
+    expect(genetics.nextElementSibling).toBe(parents);
+  });
+
+  it('hides both cards while they have nothing to show', async () => {
+    for (const extra of [{}, { genes: [] }, { genes: [], sire: { genes: [] }, dam: { petId: 'gone' } }]) {
+      const p = await createPet({ ...base, ...extra });
+      const { unmount } = renderProfile(p.id);
+      await screen.findByText('November 2026');
+      expect(screen.queryByRole('region', { name: 'Genetics' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Parents' })).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('shows only the parent that has something', async () => {
+    const p = await createPet({ ...base, dam: { genes: [{ name: 'Anery', level: 'visual' }] } });
+    renderProfile(p.id);
+    const parents = await screen.findByRole('region', { name: 'Parents' });
+    expect(within(parents).getByText('♀ Dam')).toBeInTheDocument();
+    expect(within(parents).queryByText('♂ Sire')).not.toBeInTheDocument();
+    expect(within(parents).getByText('🐍')).toBeInTheDocument();
+  });
+
+  it('edits genes from the Genetics card and saves only that field', async () => {
+    const p = await createPet({ ...base, genes: [{ name: 'Hypo', level: 'visual' }], sire: { name: 'Apollo' } });
+    renderProfile(p.id);
+    const user = userEvent.setup();
+    const genetics = await screen.findByRole('region', { name: 'Genetics' });
+    await user.click(within(genetics).getByRole('button', { name: 'Edit' }));
+    const sheet = within(screen.getByRole('dialog', { name: "Noodle's genetics" }));
+    expect(sheet.getByText('On Noodle (1)')).toBeInTheDocument();
+    await user.type(sheet.getByRole('textbox', { name: 'Gene name' }), 'Zorg');
+    await user.click(sheet.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(chips('Genes')).toEqual(['Hypo', 'Zorg · het']));
+    const saved = (await getPet(p.id))!;
+    expect(saved).toEqual({ ...p, genes: [{ name: 'Hypo', level: 'visual' }, { name: 'Zorg', level: 'het' }], updatedAt: saved.updatedAt });
+  });
+
+  it('saves [] when every gene is removed, and the card goes', async () => {
+    const p = await createPet({ ...base, genes: [{ name: 'Hypo', level: 'visual' }] });
+    renderProfile(p.id);
+    const user = userEvent.setup();
+    await user.click(within(await screen.findByRole('region', { name: 'Genetics' })).getByRole('button', { name: 'Edit' }));
+    const sheet = within(screen.getByRole('dialog'));
+    await user.click(sheet.getByRole('button', { name: 'Remove Hypo' }));
+    await user.click(sheet.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Genetics' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect((await getPet(p.id))!.genes).toStrictEqual([]);
+  });
+});
+

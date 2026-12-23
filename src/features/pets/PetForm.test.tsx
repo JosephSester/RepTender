@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import PetForm from './PetForm';
 import { db, resetDb } from '../../db/db';
 import { createPet, getPet, listActivePets } from '../../db/pets';
+import { savePhoto } from '../../db/photos';
+import { photoFromFile } from '../../lib/image';
+
+vi.mock('../../lib/image', () => ({
+  photoFromFile: vi.fn(async () => ({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 4, height: 3 })),
+}));
 
 function ProfileStub() {
   const { id } = useParams();
@@ -26,6 +32,9 @@ function renderForm(path: string) {
 
 beforeEach(async () => {
   await resetDb();
+  // jsdom cannot make URLs for blobs read back from fake-indexeddb.
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -147,5 +156,191 @@ describe('PetForm', () => {
     await user.click(screen.getByRole('button', { name: 'Save pet' }));
     await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
     expect(screen.getByRole('alert')).toHaveTextContent('Price must be a number');
+  });
+});
+
+const stored = () => savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 4, height: 3 });
+const photoIds = async () => (await db.photos.toCollection().primaryKeys()).sort();
+const file = () => new File(['x'], 'parent.jpg', { type: 'image/jpeg' });
+const sire = () => within(screen.getByRole('group', { name: '♂ Sire (dad)' }));
+const dam = () => within(screen.getByRole('group', { name: '♀ Dam (mom)' }));
+const sheet = (name: string) => within(screen.getByRole('dialog', { name }));
+
+async function addGene(user: ReturnType<typeof userEvent.setup>, title: string, gene: string) {
+  const dialog = sheet(title);
+  await user.type(dialog.getByRole('textbox', { name: 'Gene name' }), gene);
+  await user.click(dialog.getByRole('button', { name: 'Save' }));
+}
+
+/** Opens the edit form with a history entry behind it, so Cancel has somewhere to go. */
+function renderEdit(id: string) {
+  return render(
+    <MemoryRouter initialEntries={['/', `/pets/${id}/edit`]} initialIndex={1}>
+      <Routes>
+        <Route path="/" element={<div>home</div>} />
+        <Route path="/pets/:id" element={<ProfileStub />} />
+        <Route path="/pets/:id/edit" element={<PetForm />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+async function petWithParentPhotos() {
+  const [sirePhoto, damPhoto] = [await stored(), await stored()];
+  const p = await createPet({
+    name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5,
+    genes: [{ name: 'Amel', level: 'visual' }],
+    sire: { name: 'Apollo', photoId: sirePhoto, genes: [{ name: 'Anery', level: 'het' }] },
+    dam: { photoId: damPhoto },
+  });
+  return { p, sirePhoto, damPhoto };
+}
+
+/** Waits until the picked photo is on the form: its row is saved and the button says so. */
+async function pick(user: ReturnType<typeof userEvent.setup>, label: string, count: number) {
+  await user.upload(screen.getByLabelText(label), file());
+  await vi.waitFor(async () => expect(await db.photos.count()).toBe(count));
+}
+
+describe('PetForm genetics and parents', () => {
+  it('adds a pet with a gene', async () => {
+    renderForm('/pets/new');
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Name'), 'Noodle');
+    await user.type(screen.getByLabelText('Species'), 'Corn Snake');
+    const row = within(screen.getByRole('group', { name: 'Genetics' }));
+    await user.click(row.getByRole('button', { name: '+ Add gene' }));
+    expect(sheet("Noodle's genetics").getByText('On Noodle (0)')).toBeInTheDocument();
+    await addGene(user, "Noodle's genetics", 'Zorg');
+    expect(row.getByText('Zorg · het')).toBeInTheDocument();
+    expect(row.getByRole('button', { name: 'Edit genes' })).toBeInTheDocument();
+    expect(await db.pets.count()).toBe(0); // the sheet's Save doesn't submit the form
+
+    await user.click(screen.getByRole('button', { name: 'Save pet' }));
+    await screen.findByText(/^profile /);
+    const [pet] = await listActivePets();
+    expect(pet!.genes).toStrictEqual([{ name: 'Zorg', level: 'het' }]);
+    expect(pet!.sire).toBeUndefined();
+    expect(pet!.dam).toBeUndefined();
+  });
+
+  it('names the sheets for a pet without a name and for each parent', async () => {
+    renderForm('/pets/new');
+    const user = userEvent.setup();
+    await screen.findByLabelText('Name');
+    const cases: [() => ReturnType<typeof sire>, string, string][] = [
+      [() => within(screen.getByRole('group', { name: 'Genetics' })), 'Genetics', 'On this pet (0)'],
+      [sire, "Sire's genetics", 'On the sire (0)'],
+      [dam, "Dam's genetics", 'On the dam (0)'],
+    ];
+    for (const [scope, title, owner] of cases) {
+      await user.click(scope().getByRole('button', { name: '+ Add gene' }));
+      expect(sheet(title).getByText(owner)).toBeInTheDocument();
+      expect(screen.getByRole('dialog').closest('form')).toBeNull();
+      await user.click(sheet(title).getByRole('button', { name: 'Cancel' }));
+    }
+  });
+
+  it('edits a sire\'s genes and photo', async () => {
+    const { p, sirePhoto, damPhoto } = await petWithParentPhotos();
+    renderForm(`/pets/${p.id}/edit`);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Apollo');
+    await user.click(sire().getByRole('button', { name: 'Edit genes' }));
+    await addGene(user, "Sire's genetics", 'Zorg');
+    await pick(user, 'Choose sire photo', 3);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(`profile ${p.id}`);
+
+    const saved = (await getPet(p.id))!;
+    expect(saved.sire!.genes).toStrictEqual([{ name: 'Anery', level: 'het' }, { name: 'Zorg', level: 'het' }]);
+    expect(saved.sire!.photoId).not.toBe(sirePhoto);
+    await vi.waitFor(async () => expect(await photoIds()).toEqual([saved.sire!.photoId!, damPhoto].sort()));
+  });
+
+  it('removes a dam photo and its row on Save', async () => {
+    const { p, sirePhoto } = await petWithParentPhotos();
+    renderForm(`/pets/${p.id}/edit`);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Apollo');
+    expect(dam().getByText('Change photo')).toBeInTheDocument();
+    await user.click(dam().getByRole('button', { name: 'Remove photo' }));
+    expect(dam().getByText('Add photo')).toBeInTheDocument();
+    expect(dam().queryByRole('button', { name: 'Remove photo' })).not.toBeInTheDocument();
+    expect(await db.photos.count()).toBe(2); // not before Save
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(`profile ${p.id}`);
+
+    expect((await getPet(p.id))!.dam).toBeUndefined();
+    await vi.waitFor(async () => expect(await photoIds()).toEqual([sirePhoto]));
+  });
+
+  it('keeps no extra row for a photo picked and then replaced', async () => {
+    const p = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5 });
+    renderForm(`/pets/${p.id}/edit`);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Noodle');
+    await pick(user, 'Choose dam photo', 1);
+    await pick(user, 'Choose dam photo', 2);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(`profile ${p.id}`);
+    const id = (await getPet(p.id))!.dam!.photoId!;
+    await vi.waitFor(async () => expect(await photoIds()).toEqual([id]));
+  });
+
+  it('deletes picked photos on Cancel and keeps the saved ones', async () => {
+    const { p, sirePhoto, damPhoto } = await petWithParentPhotos();
+    renderEdit(p.id);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Apollo');
+    await pick(user, 'Choose sire photo', 3);
+    await pick(user, 'Choose dam photo', 4);
+    await pick(user, 'Choose photo', 5);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('home');
+    await vi.waitFor(async () => expect(await photoIds()).toEqual([sirePhoto, damPhoto].sort()));
+    expect((await getPet(p.id))!.sire!.photoId).toBe(sirePhoto);
+  });
+
+  it('keeps no row for a photo that is read only after Cancel', async () => {
+    let finish!: () => void;
+    vi.mocked(photoFromFile).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 4, height: 3 });
+    }));
+    const p = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5 });
+    renderEdit(p.id);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Noodle');
+    await user.upload(screen.getByLabelText('Choose sire photo'), file());
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await screen.findByText('home');
+    const add = vi.spyOn(db.photos, 'add');
+    finish();
+    await vi.waitFor(() => expect(add).toHaveBeenCalled());
+    await vi.waitFor(async () => expect(await db.photos.count()).toBe(0));
+  });
+
+  it('keeps genes and photos through an edit that touches nothing', async () => {
+    const { p, sirePhoto, damPhoto } = await petWithParentPhotos();
+    renderForm(`/pets/${p.id}/edit`);
+    await screen.findByDisplayValue('Apollo');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(`profile ${p.id}`);
+    const saved = (await getPet(p.id))!;
+    expect(saved.genes).toStrictEqual(p.genes);
+    expect(saved.sire).toStrictEqual(p.sire);
+    expect(saved.dam).toStrictEqual(p.dam);
+    expect(await photoIds()).toEqual([sirePhoto, damPhoto].sort());
+  });
+
+  it('adds no genes key to a pet that never had one', async () => {
+    const p = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5, sire: { name: 'Apollo' } });
+    renderForm(`/pets/${p.id}/edit`);
+    await screen.findByDisplayValue('Apollo');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(`profile ${p.id}`);
+    const saved = (await getPet(p.id))!;
+    expect('genes' in saved).toBe(false);
+    expect('genes' in saved.sire!).toBe(false);
   });
 });
