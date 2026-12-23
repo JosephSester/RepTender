@@ -71,9 +71,13 @@ export async function unarchivePet(id: string): Promise<void> {
   if (!changed) throw new Error(`Pet ${id} not found`);
 }
 
+/** The ids of the photos of the pet's parents. */
+export const parentPhotoIds = (pet: Pet | undefined): string[] =>
+  [pet?.sire?.photoId, pet?.dam?.photoId].filter((id): id is string => !!id);
+
 /**
- * Deletes the pet and everything that belongs to it, including photos ("keepPhoto" keeps the pet's own photo, for
- * joining a shared pet in its place; "keepVisitPhotos" does the same for the vet visits with those ids, which come back
+ * Deletes the pet and everything that belongs to it, including photos ("keepPhoto" keeps the pet's own photo and its
+ * parents' photos, for joining a shared pet in its place; "keepVisitPhotos" does the same for the vet visits with those ids, which come back
  * from the other phone). "All pets" care tasks stay.
  */
 export async function deletePet(
@@ -100,7 +104,8 @@ export async function deletePet(
       await db.vetVisits.where('petId').equals(id).delete();
       if (taskIds.length > 0) await db.careCompletions.where('taskId').anyOf(taskIds).delete();
       await db.careTasks.bulkDelete(taskIds);
-      const photoIds = [keepPhoto ? undefined : pet?.photoId, ...visits.filter((v) => !keepVisitPhotos?.has(v.id)).flatMap((v) => v.photoIds)].filter((p): p is string => !!p);
+      const petPhotos = keepPhoto ? [] : [pet?.photoId, ...parentPhotoIds(pet)];
+      const photoIds = [...petPhotos, ...visits.filter((v) => !keepVisitPhotos?.has(v.id)).flatMap((v) => v.photoIds)].filter((p): p is string => !!p);
       await db.photos.bulkDelete(photoIds);
       await db.pets.delete(id);
     },

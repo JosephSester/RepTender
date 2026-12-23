@@ -358,3 +358,27 @@ describe('stopping and failures', () => {
     expect(server.routeCalls('sync').length).toBeLessThanOrEqual(3);
   });
 });
+
+describe('genes and an older app (Plan 8)', () => {
+  it('a pet sent back without genes keeps them here, and they are sent once, quietly', async () => {
+    const genes = [{ name: 'Hypo', level: 'visual' as const }];
+    await updatePet(noodle.id, { genes, dam: { name: 'June', genes } });
+    const { shareId } = await shareAsOwner();
+    const alex = server.addMember(shareId, 'Alex', 'member', DEVICE);
+    await syncShare(shareId);
+
+    const { genes: _genes, ...old } = server.row(shareId, 'pets', noodle.id) as Record<string, unknown>;
+    server.remoteSync(shareId, alex.memberId, [{ table: 'pets', id: noodle.id, row: { ...old, name: 'Noods' } }]);
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(await db.pets.get(noodle.id)).toMatchObject({ name: 'Noods', genes });
+    expect(await pendingSignature()).not.toBe('');
+
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(lastSync().changes).toEqual([{ table: 'pets', id: noodle.id, row: expect.objectContaining({ name: 'Noods', genes }) }]);
+    expect(lastSync()).not.toHaveProperty('notices');
+    expect(await pendingSignature()).toBe('');
+
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(lastSync().changes).toEqual([]);
+  });
+});

@@ -5,7 +5,7 @@ import type {
 } from '../domain/types';
 import { newId, nowIso } from './ids';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const DEFAULT_FOOD_ITEMS = [
   'Pinky mouse', 'Fuzzy mouse', 'Hopper mouse', 'Adult mouse', 'Rat pup',
@@ -68,6 +68,8 @@ export class RepTenderDB extends Dexie {
       shares: 'id, petId',
       syncBase: 'key, shareId',
     });
+    // Plan 8: no table changes. A phone that ran the older version dropped the genes it received, so read each share once from the start.
+    this.version(4).stores({}).upgrade((tx) => tx.table('shares').toCollection().modify({ lastSeq: 0 }));
     this.on('populate', (tx) => {
       const ts = nowIso();
       tx.table('foodItems').bulkAdd(

@@ -1,9 +1,22 @@
 export type Sex = 'male' | 'female' | 'unknown';
 export type Origin = 'captive_bred' | 'wild_caught' | 'unknown';
 
+/** How a gene is carried: shown, carried (optionally a chance like 66%), or maybe carried. */
+export type GeneLevel = 'visual' | 'het' | 'possible_het';
+
+export interface Gene {
+  name: string;
+  level: GeneLevel;
+  /** Whole number 1–99, only with level 'het': "66% het". */
+  percent?: number;
+}
+
 export interface ParentRef {
   name?: string;
   morph?: string;
+  genes?: Gene[];
+  /** A photo on this phone only, never shared. */
+  photoId?: string;
   petId?: string;
 }
 
@@ -27,6 +40,8 @@ export interface Pet extends Timestamps {
   photoId?: string;
   species: string;
   morph?: string;
+  /** Absent = never set; [] = emptied by the user (see the genetics spec, "Sharing"). */
+  genes?: Gene[];
   sex: Sex;
   birthDate?: string; // yyyy-MM-dd
   birthDateApprox: boolean;

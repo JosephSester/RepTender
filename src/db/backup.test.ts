@@ -321,3 +321,73 @@ describe('hardening', () => {
     expect(() => parseBackup(JSON.stringify(backup))).not.toThrow();
   });
 });
+
+describe('genes and parents’ photos (Plan 8)', () => {
+  const hypo = [{ name: 'Hypo', level: 'visual' as const }];
+  const lav = [{ name: 'Lavender', level: 'het' as const, percent: 66 }];
+
+  async function seedGenes() {
+    const sirePhoto = await photo([4, 5]);
+    const damPhoto = await photo([6]);
+    const noodle = await createPet({
+      name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5, genes: hypo,
+      sire: { name: 'Big Red', genes: lav, photoId: sirePhoto },
+      dam: { name: 'June', morph: 'Anery', genes: [], photoId: damPhoto },
+    });
+    return { noodle, sirePhoto, damPhoto };
+  }
+
+  it('round-trips pet genes, parent genes and parent photos', async () => {
+    const { noodle, sirePhoto } = await seedGenes();
+    const text = JSON.stringify(await createBackup(now));
+    await resetDb();
+    await restoreBackup(parseBackup(text));
+    expect(await getPet(noodle.id)).toEqual(noodle);
+    expect([...new Uint8Array(await (await getPhoto(sirePhoto))!.blob.arrayBuffer())]).toEqual([4, 5]);
+  });
+
+  it('a missing parent photo or parent pet is dropped from the export, keeping the parent’s details', async () => {
+    const { noodle, damPhoto } = await seedGenes();
+    await db.photos.delete(damPhoto);
+    await db.pets.update(noodle.id, { dam: { name: 'June', morph: 'Anery', genes: lav, photoId: damPhoto, petId: 'deleted-pet' } });
+    const backup = await createBackup(now);
+    const pet = JSON.parse(JSON.stringify(backup)).tables.pets[0];
+    expect(pet.dam).toEqual({ name: 'June', morph: 'Anery', genes: lav });
+    expect(() => parseBackup(JSON.stringify(backup))).not.toThrow();
+  });
+
+  it.each([
+    ['a parent photo that isn’t in the file', { sire: { photoId: 'nope' } }, '"sire" points to a record'],
+    ['a dam photo that isn’t in the file', { dam: { photoId: 'nope' } }, '"dam" points to a record'],
+    ['an unknown level', { genes: [{ name: 'Hypo', level: 'super' }] }, '"genes" is missing or not valid.'],
+    ['percent 0', { genes: [{ name: 'Hypo', level: 'het', percent: 0 }] }, '"genes" is missing or not valid.'],
+    ['percent 100', { genes: [{ name: 'Hypo', level: 'het', percent: 100 }] }, '"genes" is missing or not valid.'],
+    ['percent 12.5', { genes: [{ name: 'Hypo', level: 'het', percent: 12.5 }] }, '"genes" is missing or not valid.'],
+    ['a blank gene name', { genes: [{ name: '  ', level: 'visual' }] }, '"genes" is missing or not valid.'],
+    ['a bad parent gene', { sire: { genes: [{ name: 'Hypo', level: 'super' }] } }, '"sire" is missing or not valid.'],
+  ])('import refuses %s', async (_name, patch, message) => {
+    await seedGenes();
+    const b = clone(await createBackup(now));
+    Object.assign(b.tables.pets[0]!, patch);
+    expect(() => parseBackup(JSON.stringify(b))).toThrow(message);
+  });
+
+  it('removes a null percent inside gene lists', async () => {
+    await seedGenes();
+    const b = clone(await createBackup(now));
+    const withNull = [{ name: 'Hypo', level: 'het', percent: null }];
+    Object.assign(b.tables.pets[0]!, { genes: withNull, sire: { genes: withNull } });
+    const pet = parseBackup(JSON.stringify(b)).tables.pets[0]!;
+    expect(pet.genes).toStrictEqual([{ name: 'Hypo', level: 'het' }]);
+    expect(pet.sire!.genes).toStrictEqual([{ name: 'Hypo', level: 'het' }]);
+  });
+
+  it('a version 2 backup without genes imports', async () => {
+    await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5, sire: { name: 'Big Red' } });
+    const backup = await createBackup(now);
+    expect(backup.schemaVersion).toBe(2);
+    const pet = parseBackup(JSON.stringify(backup)).tables.pets[0]!;
+    expect('genes' in pet).toBe(false);
+    expect(pet.sire).toEqual({ name: 'Big Red' });
+  });
+});

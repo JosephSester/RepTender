@@ -104,7 +104,7 @@ describe('schema version 3 (Plan 6: shared pets)', () => {
 
     const v3 = new RepTenderDB(V2_DB);
     await v3.open();
-    expect(v3.verno).toBe(3);
+    expect(v3.verno).toBe(SCHEMA_VERSION);
     expect(await v3.pets.get('p1')).toMatchObject({ name: 'Noodle', photoId: 'ph1', habitatTargets: { warmMinC: 30 } });
     expect(await v3.feedings.get('f1')).toMatchObject({ outcome: 'ate' });
     expect(await v3.sheds.get('s1')).toMatchObject({ quality: 'complete' });
@@ -117,6 +117,46 @@ describe('schema version 3 (Plan 6: shared pets)', () => {
     expect(await v3.shares.where('petId').equals('p1').count()).toBe(1);
     expect(await v3.syncBase.where('shareId').equals('s'.repeat(32)).count()).toBe(1);
     v3.close();
+  });
+});
+
+describe('schema version 4 (Plan 8: genetics)', () => {
+  const V3_DB = 'reptender-upgrade-v3-test';
+
+  afterEach(async () => {
+    await Dexie.delete(V3_DB);
+  });
+
+  it('upgrades a version 3 database: each share is read again from the start, nothing else changes', async () => {
+    const ts = '2026-12-20T12:00:00.000Z';
+    const v3 = new Dexie(V3_DB);
+    v3.version(3).stores({
+      ...V1_STORES,
+      sheds: 'id, petId, [petId+date]', poops: 'id, petId, [petId+at]', measurements: 'id, petId, [petId+date]',
+      habitatReadings: 'id, petId, [petId+at]', careTasks: 'id, petId', careCompletions: 'id, taskId, [taskId+at]',
+      vetVisits: 'id, petId, [petId+date]', notes: 'id, petId, [petId+at]', shares: 'id, petId', syncBase: 'key, shareId',
+    });
+    const pet = {
+      id: 'p1', name: 'Noodle', species: 'Corn Snake', sex: 'female', origin: 'captive_bred', birthDateApprox: false,
+      feedingIntervalDays: 5, usualQuantity: 1, habitatTargets: {}, sire: { name: 'Big Red' }, createdAt: ts, updatedAt: ts,
+    };
+    const share = (id: string, extra: object) => ({
+      id, petId: 'p1', memberId: 'm'.repeat(32), token: 't'.repeat(43), role: 'owner', myName: 'Dad', lastSeq: 12, members: [], names: {}, ...extra,
+    });
+    const shares = [share('a'.repeat(32), { syncedAt: ts }), share('b'.repeat(32), { stoppedAt: ts })];
+    const base = { key: `${'a'.repeat(32)}|pets|p1`, shareId: 'a'.repeat(32), json: '{"id":"p1"}' };
+    await v3.table('pets').add(pet);
+    await v3.table('shares').bulkAdd(shares);
+    await v3.table('syncBase').add(base);
+    v3.close();
+
+    const v4 = new RepTenderDB(V3_DB);
+    await v4.open();
+    expect(v4.verno).toBe(4);
+    expect(await v4.pets.toArray()).toEqual([pet]);
+    expect(await v4.syncBase.toArray()).toEqual([base]);
+    expect(await v4.shares.toArray()).toEqual(shares.map((s) => ({ ...s, lastSeq: 0 })));
+    v4.close();
   });
 });
 

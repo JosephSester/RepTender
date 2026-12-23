@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildNotices, canonicalJson, clip, entryNotice, isShareableId, isSharedTable, rowKey, sharedForm, sharedJson, withLocalFields,
+  buildNotices, canonicalJson, clip, entryNotice, isShareableId, isSharedTable, rowKey, sharedForm, sharedJson, withLocalFields, keepLocalGenes,
   type NoticeContext,
 } from './shareRows';
 
@@ -77,5 +77,48 @@ describe('notices', () => {
     const long = entryNotice('notes', { text: 'x'.repeat(500) }, { ...ctx, petName: 'N'.repeat(100) })!;
     expect(long.title.length).toBeLessThanOrEqual(80);
     expect(long.body.length).toBeLessThanOrEqual(160);
+  });
+});
+
+describe('genes and parents (Plan 8)', () => {
+  const hypo = [{ name: 'Hypo', level: 'visual' }];
+  const lav = [{ name: 'Lavender', level: 'het', percent: 66 }];
+
+  it('shares parents’ genes but not their photos or pet links', () => {
+    const pet = {
+      id: 'p', genes: hypo,
+      sire: { name: 'Big Red', genes: lav, photoId: 'ph1', petId: 'p9' },
+      dam: { photoId: 'ph2', petId: 'p8' },
+    };
+    expect(sharedForm('pets', pet)).toEqual({ id: 'p', genes: hypo, sire: { name: 'Big Red', genes: lav } });
+  });
+
+  it('puts this phone’s parent photos and links back, never the other phone’s', () => {
+    const local = { id: 'p', sire: { name: 'Old', photoId: 'mine', petId: 'p9' }, dam: { photoId: 'mine2' } };
+    const remote = { id: 'p', sire: { name: 'Big Red', photoId: 'theirs' }, dam: { name: 'June', photoId: 'theirs2' } };
+    expect(withLocalFields('pets', remote, local)).toEqual({
+      id: 'p', sire: { name: 'Big Red', photoId: 'mine', petId: 'p9' }, dam: { name: 'June', photoId: 'mine2' },
+    });
+    expect(withLocalFields('pets', remote, undefined)).toEqual({ id: 'p', sire: { name: 'Big Red' }, dam: { name: 'June' } });
+  });
+
+  it('keeps this phone’s genes when the received pet has none, and takes [] or a list when it has', () => {
+    const local = { id: 'p', genes: hypo, sire: { name: 'Red', genes: lav } };
+    expect(withLocalFields('pets', { id: 'p', sire: { name: 'Red' } }, local)).toEqual(local);
+    expect(withLocalFields('pets', { id: 'p', genes: null, sire: { name: 'Red', genes: null } }, local)).toEqual(local);
+    const emptied = { id: 'p', genes: [], sire: { name: 'Red', genes: [] } };
+    expect(withLocalFields('pets', emptied, local)).toEqual(emptied);
+    const theirs = { id: 'p', genes: lav, sire: { name: 'Red', genes: hypo } };
+    expect(withLocalFields('pets', theirs, local)).toEqual(theirs);
+  });
+
+  it('keeps a parent’s genes, photo and link when the received pet has no such parent, but not its name or morph', () => {
+    const local = { id: 'p', sire: { name: 'Red', morph: 'Amel', genes: lav, photoId: 'mine', petId: 'p9' } };
+    expect(withLocalFields('pets', { id: 'p' }, local)).toEqual({ id: 'p', sire: { genes: lav, photoId: 'mine', petId: 'p9' } });
+  });
+
+  it('keepLocalGenes changes nothing without a local row', () => {
+    const remote = { id: 'p' };
+    expect(keepLocalGenes(remote, undefined)).toBe(remote);
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Blob as NodeBlob } from 'node:buffer';
 import { db, resetDb } from '../../db/db';
-import { createPet } from '../../db/pets';
+import { createPet, updatePet } from '../../db/pets';
 import { logFeeding, logRegurgitation } from '../../db/feedings';
 import { logPoop } from '../../db/poops';
 import { addNote, deleteNote } from '../../db/notes';
@@ -9,6 +9,7 @@ import { savePhoto } from '../../db/photos';
 import { createVetVisit } from '../../db/vetVisits';
 import { completeCareTask, createCareTask } from '../../db/care';
 import { pendingSignature } from '../../db/shares';
+import type { Gene } from '../../domain/types';
 import { mockShareServer, type ShareServer } from '../../test/shareServer';
 import { completeJoin, findSharedPet } from './joinActions';
 import { startSharing } from './shareActions';
@@ -226,5 +227,90 @@ describe('Combine both, edges', () => {
     expect(lastSync().changes.map((c) => `${c.table}:${c.id}`)).toEqual([`regurgitations:${reg.id}`]);
     expect(lastSync()).not.toHaveProperty('notices');
     expect(await pendingSignature()).toBe('');
+  });
+});
+
+describe('joining in place of your own pet: genes and parents’ photos (Plan 8)', () => {
+  const mine: Gene[] = [{ name: 'Hypo', level: 'visual' }];
+  const theirs: Gene[] = [{ name: 'Amel', level: 'het' }];
+
+  /** Alex's phone: an own pet with genes and a photo of each parent. */
+  async function alexWithGenes() {
+    const [sire, dam] = [await photo(), await photo()];
+    const noods = await createPet({
+      name: 'Noods', species: 'Corn Snake', feedingIntervalDays: 10, genes: mine,
+      sire: { name: 'My sire', genes: mine, photoId: sire }, dam: { photoId: dam },
+    });
+    return { noods, sire, dam };
+  }
+
+  it.each(['replace', 'combine'] as const)('%s with another pet keeps this phone’s parents’ photos', async (mode) => {
+    const dad = await dadPhone();
+    await resetDb();
+    const alex = await alexWithGenes();
+    const pending = await findSharedPet(dad.code, 'Alex');
+    await completeJoin(pending, alex.noods.id, mode);
+    const pet = (await db.pets.get(dad.noodle.id))!;
+    expect(pet.sire?.photoId).toBe(alex.sire);
+    expect(pet.dam?.photoId).toBe(alex.dam);
+    expect((await db.photos.toArray()).map((p) => p.id).sort()).toEqual([alex.sire, alex.dam].sort());
+  });
+
+  it('combine with a share that has no genes keeps this phone’s and sends them without notices', async () => {
+    const dad = await dadPhone();
+    await resetDb();
+    const alex = await alexWithGenes();
+    const pending = await findSharedPet(dad.code, 'Alex');
+    await completeJoin(pending, alex.noods.id, 'combine');
+    expect(await db.pets.get(dad.noodle.id)).toMatchObject({ name: 'Noodle', genes: mine, sire: { genes: mine } });
+    expect((await db.pets.get(dad.noodle.id))!.sire).not.toHaveProperty('name');
+    expect(await syncShare(pending.shareId)).toBe('synced');
+    expect(lastSync()).not.toHaveProperty('notices');
+    expect(server.row(pending.shareId, 'pets', dad.noodle.id)).toMatchObject({ genes: mine, sire: { genes: mine } });
+    expect(await pendingSignature()).toBe('');
+  });
+
+  it('combine with a share that has genes uses the sharer’s', async () => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7, genes: theirs, sire: { genes: theirs } });
+    const invite = await startSharing(noodle.id, 'Dad');
+    await shareWorkIdle();
+    await resetDb();
+    const alex = await alexWithGenes();
+    const pending = await findSharedPet(invite.code, 'Alex');
+    await completeJoin(pending, alex.noods.id, 'combine');
+    expect(await db.pets.get(noodle.id)).toMatchObject({ genes: theirs, sire: { genes: theirs, photoId: alex.sire } });
+  });
+
+  it.each([theirs, undefined])('replace uses the sharer’s genes (%o)', async (genes) => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7, ...(genes ? { genes } : {}) });
+    const invite = await startSharing(noodle.id, 'Dad');
+    await shareWorkIdle();
+    await resetDb();
+    const alex = await alexWithGenes();
+    const pending = await findSharedPet(invite.code, 'Alex');
+    await completeJoin(pending, alex.noods.id, 'replace');
+    const pet = (await db.pets.get(noodle.id))!;
+    expect(pet.genes).toEqual(genes);
+    expect(pet.sire).toEqual({ photoId: alex.sire });
+  });
+
+  it.each(['replace', 'combine'] as const)('rejoin (same pet id), %s, keeps this phone’s parents’ photos', async (mode) => {
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 7 });
+    await startSharing(noodle.id, 'Dad');
+    await shareWorkIdle();
+    const shareId = (await db.shares.toArray())[0]!.id;
+    const petRow = (await db.pets.get(noodle.id))!;
+
+    await resetDb();
+    const [sire, dam] = [await photo(), await photo()];
+    await db.pets.add(petRow);
+    await updatePet(noodle.id, { genes: mine, sire: { photoId: sire }, dam: { genes: mine, photoId: dam } });
+    const pending = await findSharedPet(server.makeCode(shareId), 'Alex');
+    await completeJoin(pending, noodle.id, mode);
+    const pet = (await db.pets.get(noodle.id))!;
+    expect(pet.sire?.photoId).toBe(sire);
+    expect(pet.dam?.photoId).toBe(dam);
+    expect(await db.photos.count()).toBe(2);
+    expect(pet.genes).toEqual(mode === 'combine' ? mine : undefined);
   });
 });

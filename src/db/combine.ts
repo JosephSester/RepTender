@@ -44,7 +44,7 @@ function receivedRows(records: IncomingRecord[], petId: string): { rows: Combine
  * Plan 7 "Combine both" (spec "What a combine does"): runs inside the join's transaction over shareTables(), after the
  * share row was added. Keeps this phone's entries of `localPetId` next to the received ones (duplicates skipped),
  * writes the received records, and gives every kept row a tombstone base so the next round sends it without a
- * notification. The caller puts this phone's pet photo on the shared pet.
+ * notification. The caller puts this phone's photos (and genes the share lacks) on the shared pet.
  */
 export async function combineIntoShare(
   share: Share,

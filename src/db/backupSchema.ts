@@ -69,7 +69,12 @@ const day: Check = (v) => typeof v === 'string' && isDateKey(v);
 const time: Check = (v) => typeof v === 'string' && isTimeOfDay(v);
 const dataUrl: Check = (v) => typeof v === 'string' && v.startsWith('data:'); // decoded (and checked) in backup.ts
 const oneOf = (...values: string[]): Check => (v) => typeof v === 'string' && values.includes(v);
-const listOf = (check: Check): Check => (v) => Array.isArray(v) && v.every(check);
+const listOf = (check: Check): Check => {
+  const list: Check = (v) => Array.isArray(v) && v.every(check);
+  const { clean } = check;
+  if (clean) list.clean = (v) => (v as unknown[]).map(clean);
+  return list;
+};
 const shape = (fields: Fields): Check => {
   const check: Check = (v) => isObject(v) && Object.entries(fields).every(([k, f]) => fieldOk(v[k], f));
   check.clean = (v) => cleanFields(v as Record<string, unknown>, fields);
@@ -92,7 +97,9 @@ function fieldOk(value: unknown, field: Field): boolean {
 }
 
 const RECORD: Fields = { id: req(text), createdAt: req(iso), updatedAt: req(iso) };
-const PARENT = shape({ name: opt(str), morph: opt(str), petId: opt(str) });
+const percent: Check = (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 99;
+const GENE = shape({ name: req(text), level: req(oneOf('visual', 'het', 'possible_het')), percent: opt(percent) });
+const PARENT = shape({ name: opt(str), morph: opt(str), genes: opt(listOf(GENE)), photoId: opt(str), petId: opt(str) });
 const TARGETS = shape({
   warmMinC: opt(num), warmMaxC: opt(num), coolMinC: opt(num), coolMaxC: opt(num), humidityMin: opt(num), humidityMax: opt(num),
 });
@@ -107,6 +114,7 @@ const SPECS: Record<TableName, TableSpec> = {
   pets: {
     fields: {
       ...RECORD, name: req(text), photoId: opt(text), species: req(str), morph: opt(str),
+      genes: opt(listOf(GENE)),
       sex: req(oneOf('male', 'female', 'unknown')), birthDate: opt(day), birthDateApprox: req(bool),
       description: opt(str), origin: req(oneOf('captive_bred', 'wild_caught', 'unknown')), acquiredFrom: opt(str),
       acquiredDate: opt(day), pricePaid: opt(num), sire: opt(PARENT), dam: opt(PARENT), feedingIntervalDays: req(count),
@@ -223,6 +231,8 @@ function checkReferences(t: BackupTables): void {
     if (p.photoId && !photos.has(p.photoId)) missing('pets', i, 'photoId');
     if (p.sire?.petId && !pets.has(p.sire.petId)) missing('pets', i, 'sire');
     if (p.dam?.petId && !pets.has(p.dam.petId)) missing('pets', i, 'dam');
+    if (p.sire?.photoId && !photos.has(p.sire.photoId)) missing('pets', i, 'sire');
+    if (p.dam?.photoId && !photos.has(p.dam.photoId)) missing('pets', i, 'dam');
   });
   for (const name of ['feedings', 'regurgitations', 'sheds', 'poops', 'measurements', 'habitatReadings', 'vetVisits', 'notes'] as const) {
     (t[name] as { petId: string }[]).forEach((r, i) => {

@@ -58,7 +58,11 @@ export function pruneOrphans(t: BackupTables): BackupTables {
   const feedingPet = new Map(feedings.map((f) => [f.id, f.petId]));
   const careTasks = t.careTasks.filter((c) => !c.petId || pets.has(c.petId));
   const taskIds = new Set(careTasks.map((c) => c.id));
-  const parent = (p: Pet['sire']) => (p?.petId && !pets.has(p.petId) ? { name: p.name, morph: p.morph } : p);
+  const parent = (p: Pet['sire']) => p && {
+    ...p,
+    petId: p.petId && pets.has(p.petId) ? p.petId : undefined,
+    photoId: p.photoId && photos.has(p.photoId) ? p.photoId : undefined,
+  };
   return {
     ...t,
     pets: t.pets.map((p) => ({

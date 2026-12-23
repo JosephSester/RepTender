@@ -181,7 +181,9 @@ export async function applyRecords(
       const row = validRow(table, withLocalFields(table, rec.row, local));
       if (!row || row.id !== rec.id || !(await belongsTo(table, row, share.petId))) continue;
       await store.put(row);
-      await db.syncBase.put({ ...base, json: sharedJson(table, row) });
+      // The base is what the share has. When this phone kept genes the sender didn't know (keepLocalGenes), the row differs from it and is sent next round.
+      const agreed = validRow(table, withLocalFields(table, rec.row, undefined)) ?? row;
+      await db.syncBase.put({ ...base, json: sharedJson(table, agreed) });
     }
     const names = { ...share.names };
     for (const m of after.members) names[m.id] = m.name;

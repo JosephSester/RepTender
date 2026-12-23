@@ -4,6 +4,7 @@ import { createPet } from './pets';
 import { logFeeding } from './feedings';
 import { createBackup, parseBackup, restoreBackup } from './backup';
 import { validRow } from './backupSchema';
+import { applyRecords, pendingSignature } from './shares';
 
 const SHARE_ID = 's'.repeat(32);
 const TOKEN = 'SECRET-TOKEN-abcdefghijklmnopqrstuvwxyz0123';
@@ -66,5 +67,20 @@ describe('validRow', () => {
     expect(validRow('pets', pet)).toEqual({ ...pet, habitatTargets: { warmMinC: 30 }, sire: { name: 'Big Red' } });
     expect(validRow('vetVisits', { id: 'v1', petId: 'pet', date: '2026-12-01', photoIds: [], createdAt: ts, updatedAt: ts })).toBeDefined();
     expect(validRow('vetVisits', { id: 'v1', petId: 'pet', date: '2026-12-01', createdAt: ts, updatedAt: ts })).toBeUndefined();
+  });
+});
+
+describe('a received pet row without genes (an older app)', () => {
+  it('keeps this phone’s genes and leaves the pet waiting to be sent', async () => {
+    const genes = [{ name: 'Hypo', level: 'visual' as const }];
+    const noodle = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5, genes, sire: { genes } });
+    await db.shares.add({
+      id: SHARE_ID, petId: noodle.id, memberId: 'm'.repeat(32), token: TOKEN, role: 'owner', myName: 'Dad', lastSeq: 0, members: [], names: {},
+    });
+    const { genes: _genes, sire: _sire, ...old } = noodle;
+    const row = { ...old, name: 'Noods' };
+    await applyRecords(SHARE_ID, [{ table: 'pets', id: noodle.id, row, createdBy: 'a'.repeat(32) }], null, { lastSeq: 1, members: [] });
+    expect(await db.pets.get(noodle.id)).toMatchObject({ name: 'Noods', genes, sire: { genes } });
+    expect(await pendingSignature()).not.toBe('');
   });
 });

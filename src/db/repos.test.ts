@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Blob as NodeBlob } from 'node:buffer';
 import { db, resetDb } from './db';
 import { archivePet, createPet, deletePet, getPet, listActivePets, updatePet } from './pets';
 import {
@@ -7,6 +8,7 @@ import {
 import { getSettings, updateSettings } from './settings';
 import { addFoodItem, listFoodItems } from './foodItems';
 import { ValidationError } from './ids';
+import { savePhoto } from './photos';
 import { pushBackOverride } from '../domain/feeding';
 
 const at = (d: number, h = 18, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -224,5 +226,30 @@ describe('settings and food items', () => {
     const foods = await listFoodItems();
     expect(foods.at(-1)!.name).toBe('Black soldier fly larvae');
     await expect(addFoodItem('  ')).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
+describe('deletePet and parents’ photos', () => {
+  beforeEach(() => vi.stubGlobal('Blob', NodeBlob)); // fake-indexeddb only keeps real Blobs
+  afterEach(() => vi.unstubAllGlobals());
+
+  const photo = () => savePhoto({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 1, height: 1 });
+
+  async function withPhotos() {
+    const [own, sire, dam] = [await photo(), await photo(), await photo()];
+    const pet = await createPet({ name: 'Noodle', species: 'Corn Snake', feedingIntervalDays: 5, photoId: own, sire: { photoId: sire }, dam: { photoId: dam } });
+    return { pet, ids: [own, sire, dam] };
+  }
+
+  it('deletes both parents’ photos', async () => {
+    const { pet } = await withPhotos();
+    await deletePet(pet.id);
+    expect(await db.photos.count()).toBe(0);
+  });
+
+  it('keeps the pet’s and the parents’ photos with keepPhoto', async () => {
+    const { pet, ids } = await withPhotos();
+    await deletePet(pet.id, { keepPhoto: true });
+    expect((await db.photos.toArray()).map((p) => p.id).sort()).toEqual([...ids].sort());
   });
 });

@@ -3,8 +3,8 @@ import { deletePet } from '../../db/pets';
 import { activeShareFor, applyRecords, shareTables } from '../../db/shares';
 import { combineIntoShare } from '../../db/combine';
 import { validRow } from '../../db/backupSchema';
-import { isShareableId, withLocalFields } from '../../domain/shareRows';
-import type { Share } from '../../domain/types';
+import { isShareableId, keepLocalGenes, withLocalFields, type Row } from '../../domain/shareRows';
+import type { Pet, Share } from '../../domain/types';
 import { joinShare, leaveShare, ShareApiError, type Joined } from '../../lib/shareApi';
 import { checkName, ShareError } from './shareActions';
 import { exclusive, pull, pushDeviceForShares, type Pulled } from './syncEngine';
@@ -75,9 +75,22 @@ export const cancelJoin = (pending: PendingJoin): Promise<void> =>
 /** What happens to the records of the pet a join goes in place of (Plan 7): kept next to the sharer's, or replaced. */
 export type JoinMode = 'combine' | 'replace';
 
+/** What stays from this phone's own pet after joining in its place: its photo, its parents' photos and, when combining, genes the share doesn't have. */
+async function keepFromMine(petId: string, mine: Pet | undefined, mode: JoinMode): Promise<void> {
+  const pet = await db.pets.get(petId);
+  if (!pet || !mine) return;
+  const next = (mode === 'combine' ? keepLocalGenes(pet as unknown as Row, mine as unknown as Row) : { ...pet }) as unknown as Pet;
+  if (mine.photoId) next.photoId = mine.photoId;
+  for (const parent of ['sire', 'dam'] as const) {
+    const photoId = mine[parent]?.photoId;
+    if (photoId) next[parent] = { ...next[parent], photoId };
+  }
+  await db.pets.put(next);
+}
+
 /**
  * Join (spec §2.4): writes the shared pet with the owner's ids and its history. With `replacePetId`, that local pet's
- * photo becomes the shared pet's photo, and its records are either deleted first (`replace`: the owner's data wins)
+ * photos (its own and its parents') go to the shared pet, and its records are either deleted first (`replace`: the owner's data wins)
  * or kept next to the owner's (`combine`, Plan 7: duplicates skipped, the owner's pet details win). Returns the pet id.
  */
 export function completeJoin(pending: PendingJoin, replacePetId?: string, mode: JoinMode = 'replace'): Promise<string> {
@@ -90,18 +103,16 @@ export function completeJoin(pending: PendingJoin, replacePetId?: string, mode: 
       if (replacePetId !== pending.petId && (await db.pets.get(pending.petId))) {
         throw new ShareError(`This phone already has a copy of ${pending.petName}. Choose it under "Is this one of your pets?".`);
       }
+      const mine = replacePetId ? await db.pets.get(replacePetId) : undefined;
       if (replacePetId && mode === 'combine') {
-        const photoId = (await db.pets.get(replacePetId))?.photoId;
         await db.shares.where('petId').anyOf([replacePetId, pending.petId]).delete(); // old "stopped" notes
         await db.shares.add(share);
         await combineIntoShare(share, pending.pulled, replacePetId);
-        if (photoId && (await db.pets.get(pending.petId))) await db.pets.update(pending.petId, { photoId });
+        await keepFromMine(pending.petId, mine, mode);
         return;
       }
-      let photoId: string | undefined;
       const visitPhotos = new Map<string, string[]>(); // vet visit id -> this phone's photos of it
       if (replacePetId) {
-        photoId = (await db.pets.get(replacePetId))?.photoId;
         // Photos are never shared, so each phone keeps its own: those of a visit that comes back from the sharer stay.
         const returning = new Set(pending.pulled.records.filter((r) => r.table === 'vetVisits' && r.row !== null).map((r) => r.id));
         for (const v of await db.vetVisits.where('petId').equals(replacePetId).toArray()) {
@@ -113,7 +124,7 @@ export function completeJoin(pending: PendingJoin, replacePetId?: string, mode: 
       await db.shares.where('petId').equals(pending.petId).delete(); // an old "stopped" note
       await db.shares.add(share);
       await applyRecords(share.id, pending.pulled.records, null, { lastSeq: pending.pulled.seq, members: pending.pulled.members });
-      if (photoId && (await db.pets.get(pending.petId))) await db.pets.update(pending.petId, { photoId });
+      await keepFromMine(pending.petId, mine, mode);
       // photoIds are local-only (not part of a row's shared form), so putting them back doesn't make the row look changed.
       for (const [visitId, photoIds] of visitPhotos) {
         const visit = await db.vetVisits.get(visitId);

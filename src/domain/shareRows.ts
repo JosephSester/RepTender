@@ -49,7 +49,7 @@ export const canonicalJson = (v: unknown): string => JSON.stringify(sortKeys(v))
 /** The UTF-8 size of a text. */
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
 
-/** The row as the other phones see it: without this phone's photos and its links to its other pets (spec §2.2). */
+/** The row as the other phones see it: without this phone's photos (parents' too) and its links to its other pets (spec §2.2). */
 export function sharedForm(table: SharedTable, row: Row): Row {
   if (table === 'vetVisits') {
     const { photoIds: _photos, ...rest } = row;
@@ -60,7 +60,7 @@ export function sharedForm(table: SharedTable, row: Row): Row {
   for (const parent of ['sire', 'dam'] as const) {
     const ref = rest[parent];
     if (!isObject(ref)) continue;
-    const { petId: _link, ...kept } = ref;
+    const { petId: _link, photoId: _parentPhoto, ...kept } = ref;
     if (Object.values(kept).some((v) => v !== undefined && v !== null)) rest[parent] = kept;
     else delete rest[parent];
   }
@@ -82,12 +82,31 @@ export function withLocalFields(table: SharedTable, remote: Row, local: Row | un
   if (typeof local?.photoId === 'string') out.photoId = local.photoId;
   for (const parent of ['sire', 'dam'] as const) {
     const ref = isObject(remote[parent]) ? { ...remote[parent] } : undefined;
-    if (ref) delete ref.petId;
+    if (ref) {
+      delete ref.petId;
+      delete ref.photoId;
+    }
     const localRef = local?.[parent];
-    const link = isObject(localRef) && typeof localRef.petId === 'string' ? localRef.petId : undefined;
-    if (link) out[parent] = { ...ref, petId: link };
-    else if (ref) out[parent] = ref;
+    const mine: Row = {};
+    for (const key of ['petId', 'photoId']) if (isObject(localRef) && typeof localRef[key] === 'string') mine[key] = localRef[key];
+    if (ref || Object.keys(mine).length > 0) out[parent] = { ...ref, ...mine };
     else delete out[parent];
+  }
+  return keepLocalGenes(out, local);
+}
+
+/**
+ * A received pet row without a `genes` key comes from an app version that doesn't know genes (it drops them), so it
+ * never removes this phone's. An emptied list arrives as [] and does. The same for each parent's genes.
+ */
+export function keepLocalGenes(remote: Row, local: Row | undefined): Row {
+  if (!local) return remote;
+  const out: Row = { ...remote };
+  if (out.genes == null && Array.isArray(local.genes)) out.genes = local.genes;
+  for (const parent of ['sire', 'dam'] as const) {
+    const ref = isObject(out[parent]) ? out[parent] : undefined;
+    const mine = isObject(local[parent]) ? local[parent].genes : undefined;
+    if (ref?.genes == null && Array.isArray(mine)) out[parent] = { ...ref, genes: mine };
   }
   return out;
 }
