@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   canonicalName, cleanGeneName, geneLabel, MAX_GENE_NAME, parsePercent, removeGene, sortGenes, suggestGenes, upsertGene,
@@ -42,9 +42,12 @@ const PERCENTS: [PercentChoice, string][] = [
 ];
 const BAD_PERCENT = 'Enter a whole number from 1 to 99.';
 
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 const signature = (genes: readonly Gene[]) => JSON.stringify(genes.map((g) => [g.name, g.level, g.percent ?? 0]));
 
-function Choices<T extends string>({ label, className, options, value, onChange }: {
+function Choices<T extends string>({ ref, label, className, options, value, onChange }: {
+  ref?: Ref<HTMLDivElement>;
   label: string;
   className: string;
   options: [T, string][];
@@ -52,7 +55,7 @@ function Choices<T extends string>({ label, className, options, value, onChange 
   onChange: (value: T) => void;
 }) {
   return (
-    <div className={className} role="radiogroup" aria-label={label}>
+    <div ref={ref} className={className} role="radiogroup" aria-label={label}>
       {options.map(([v, text]) => (
         <button
           key={v}
@@ -86,19 +89,33 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
   const [saving, setSaving] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const percentInput = useRef<HTMLInputElement>(null);
+  const levels = useRef<HTMLDivElement>(null);
   const used = useLiveQuery(listUsedGenes, []) ?? [];
 
   const typed = cleanGeneName(name);
   const percent =
     choice !== 'percent' ? undefined : parsePercent(percentChoice === 'other' ? otherPercent : percentChoice);
   const badPercent = choice === 'percent' && percent === undefined;
+  const edited = list.find((g) => g.name === editing);
+  const renaming = editing !== undefined && typed !== '' && !sameName(typed, editing);
   const pending: Gene = {
-    name: canonicalName(species, typed, used),
+    // The edited gene's own name is spelled as typed: recapitalising it is the user's choice.
+    name: editing !== undefined && !renaming ? typed : canonicalName(species, typed, used),
     level: choice === 'percent' ? 'het' : choice,
     ...(percent !== undefined && { percent }),
   };
-  /** The list as it would be with the typed gene added. */
-  const withTyped = typed ? upsertGene(list, pending, editing) : list;
+  /** A tapped gene that is still as it was: there is nothing to commit, so it is left exactly as stored. */
+  const untouched =
+    edited !== undefined && !badPercent && name === edited.name && pending.level === edited.level &&
+    (edited.level !== 'het' || pending.percent === edited.percent);
+  /** The list as it would be with the editor's gene committed. */
+  const withTyped = typed && !untouched ? upsertGene(list, pending, editing) : list;
+  const label = geneLabel(pending);
+  // With a missing percent the label would claim a plain "het".
+  const promised = badPercent ? pending.name : label;
+  const addText = !typed
+    ? 'Add gene'
+    : renaming ? `Replace ${editing} with ${promised}` : `${editing ? 'Change to' : 'Add'} ${promised}`;
 
   const suggestions =
     name === picked ? [] : suggestGenes({ species, query: name, used, taken: list.map((g) => g.name) });
@@ -128,6 +145,12 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
     setPicked(value);
   }
 
+  /** The tapped suggestion goes away: keep focus in the editor, without opening the keyboard again. */
+  function pickSuggestion(value: string) {
+    pick(value);
+    levels.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }
+
   function add() {
     if (!typed) return;
     if (badPercent) return refusePercent();
@@ -142,7 +165,17 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
     add();
   }
 
-  function edit(gene: Gene) {
+  /** Tapping a gene commits what is in the editor first, so nothing typed or changed is dropped. */
+  function tap(gene: Gene) {
+    nameInput.current?.scrollIntoView?.({ block: 'center' });
+    if (gene.name === editing && typed) return;
+    if (typed && badPercent) return refusePercent();
+    setList(withTyped);
+    // The commit may have changed the tapped gene itself.
+    load(withTyped.find((g) => sameName(g.name, gene.name)) ?? gene);
+  }
+
+  function load(gene: Gene) {
     pick(gene.name);
     setEditing(gene.name);
     setPercentError(false);
@@ -156,12 +189,17 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
     setOtherPercent(preset === 'other' ? String(gene.percent) : '');
   }
 
-  function remove(gene: Gene) {
+  function remove(gene: Gene, e: MouseEvent<HTMLButtonElement>) {
+    // The pressed button is about to go: move to a neighbouring gene, else the name field.
+    const chip = e.currentTarget.closest('li');
+    const next = chip?.nextElementSibling ?? chip?.previousElementSibling;
+    (next?.querySelector('button') ?? nameInput.current)?.focus();
     setList(removeGene(list, gene.name));
     if (gene.name === editing) resetName();
   }
 
   function cancel() {
+    if (saving) return;
     const changed = (typed !== '' && badPercent) || signature(withTyped) !== signature(initial);
     if (!changed || window.confirm('Discard your gene changes?')) onClose();
   }
@@ -212,16 +250,17 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
         {(suggestions.length > 0 || offerTyped) && (
           <div className="chips gene-suggestions">
             {suggestions.map((s) => (
-              <button key={s} type="button" className="chip" onClick={() => pick(s)}>{s}</button>
+              <button key={s} type="button" className="chip" onClick={() => pickSuggestion(s)}>{s}</button>
             ))}
             {offerTyped && (
-              <button type="button" className="chip" onClick={() => pick(typed)}>{`Use "${typed}"`}</button>
+              <button type="button" className="chip" onClick={() => pickSuggestion(typed)}>{`Use "${typed}"`}</button>
             )}
           </div>
         )}
 
         <div className="label">Does it show the gene, or carry it?</div>
         <Choices
+          ref={levels}
           label="Does it show the gene, or carry it?"
           className="gene-levels"
           options={CHOICES}
@@ -265,18 +304,26 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
         )}
 
         <button type="button" className="btn btn-primary gene-add" disabled={!typed} onClick={add}>
-          {typed ? `${editing ? 'Change to' : 'Add'} ${geneLabel(pending)}` : 'Add gene'}
+          {addText}
         </button>
 
-        <div className="label">{`On ${owner} (${list.length})`}</div>
+        <div className="label" aria-live="polite">{`On ${owner} (${list.length})`}</div>
         <p className="gene-hint">Tap a gene to change it, ✕ to remove it. No limit on how many.</p>
         <ul className="gene-chips" aria-label={`Genes on ${owner}`}>
           {sortGenes(list).map((g) => (
-            <li key={g.name} className={`gene gene-editable ${GENE_CLASS[g.level]}`}>
-              <button type="button" aria-label={`Change ${geneLabel(g)}`} onClick={() => edit(g)}>
+            <li
+              key={g.name}
+              className={`gene gene-editable ${GENE_CLASS[g.level]}${g.name === editing ? ' gene-editing' : ''}`}
+            >
+              <button
+                type="button"
+                aria-label={`Change ${geneLabel(g)}`}
+                aria-current={g.name === editing ? 'true' : undefined}
+                onClick={() => tap(g)}
+              >
                 {geneLabel(g)}
               </button>
-              <button type="button" aria-label={`Remove ${g.name}`} onClick={() => remove(g)}>✕</button>
+              <button type="button" aria-label={`Remove ${g.name}`} onClick={(e) => remove(g, e)}>✕</button>
             </li>
           ))}
         </ul>

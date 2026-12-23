@@ -44,7 +44,7 @@
   background: var(--bg);
 }
 .gene-head .topbar { gap: 8px; }
-.gene-head .topbar b { min-width: 0; text-align: center; }
+.gene-head .topbar b { min-width: 0; text-align: center; overflow-wrap: anywhere; }
 /* --moss on the sheet's background is just under 4.5:1. */
 .gene-head .topbar button { color: var(--ok-text); min-height: 40px; }
 .gene-sheet .label,
@@ -90,4 +90,5 @@
   padding: 4px 12px;
   overflow-wrap: anywhere;
 }
+.gene-editing { outline: 2px solid var(--text); outline-offset: 1px; }
 .gene-editable button + button { padding: 4px 10px 4px 4px; }

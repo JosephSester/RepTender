@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import GeneSheet from './GeneSheet';
@@ -255,6 +255,175 @@ describe('GeneSheet', () => {
     expect(screen.getByText('On Noodle (31)')).toBeInTheDocument();
     await user.click(save());
     expect(onSave.mock.calls[0][0]).toHaveLength(31);
+  });
+});
+
+describe('GeneSheet: nothing typed or changed is lost', () => {
+  const hypo: Gene = { name: 'Hypo', level: 'visual' };
+  const chip = (label: string) => screen.getByRole('button', { name: `Change ${label}` });
+  const removeChip = (name: string) => screen.getByRole('button', { name: `Remove ${name}` });
+
+  it('adds a typed name before loading a tapped gene', async () => {
+    const { user, onSave } = setup({ genes: [hypo] });
+    await user.type(nameField(), 'Zorg');
+    await user.click(chip('Hypo'));
+    expect(screen.getByText('On Noodle (2)')).toBeInTheDocument();
+    expect(nameField()).toHaveValue('Hypo');
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([hypo, { name: 'Zorg', level: 'het' }]);
+  });
+
+  it('keeps a change to one gene when another is tapped', async () => {
+    const { user, onSave } = setup({ genes: [lavender, hypo] });
+    await user.click(chip('Lavender · 66% het'));
+    await user.click(level('Visual'));
+    await user.click(chip('Hypo'));
+    expect(chip('Lavender')).toBeInTheDocument();
+    expect(nameField()).toHaveValue('Hypo');
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([{ name: 'Lavender', level: 'visual' }, hypo]);
+  });
+
+  it('stays put on a tapped gene while the percent is bad', async () => {
+    const { user } = setup({ genes: [hypo] });
+    await user.type(nameField(), 'Zorg');
+    await user.click(level('% het'));
+    await user.click(level('Other %'));
+    await user.click(chip('Hypo'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number from 1 to 99.');
+    expect(nameField()).toHaveValue('Zorg');
+    expect(screen.getByText('On Noodle (1)')).toBeInTheDocument();
+  });
+
+  it('empties the editor when the gene being edited is removed, for good', async () => {
+    const { user, onSave } = setup({ genes: [lavender, hypo] });
+    await user.click(chip('Lavender · 66% het'));
+    await user.click(level('Visual'));
+    await user.click(removeChip('Lavender'));
+    expect(nameField()).toHaveValue('');
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([hypo]);
+  });
+
+  it('leaves the editor alone when another gene is removed', async () => {
+    const { user, onSave } = setup({ genes: [lavender, hypo] });
+    await user.click(chip('Lavender · 66% het'));
+    await user.click(level('Visual'));
+    await user.click(removeChip('Hypo'));
+    expect(nameField()).toHaveValue('Lavender');
+    expect(level('Visual')).toBeChecked();
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([{ name: 'Lavender', level: 'visual' }]);
+  });
+
+  it('says "Replace" for a rename, and renames in place', async () => {
+    const { user, onSave } = setup({ genes: [lavender, hypo] });
+    await user.click(chip('Lavender · 66% het'));
+    await user.type(nameField(), '{Control>}a{/Control}Zorg');
+    await user.click(level('Het'));
+    await user.click(screen.getByRole('button', { name: 'Replace Lavender with Zorg · het' }));
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([{ name: 'Zorg', level: 'het' }, hypo]);
+  });
+
+  it('leaves one entry when renaming onto a name already on the list', async () => {
+    const { user, onSave } = setup({ genes: [lavender, hypo] });
+    await user.click(chip('Lavender · 66% het'));
+    await user.type(nameField(), '{Control>}a{/Control}hypo');
+    await user.click(screen.getByRole('button', { name: 'Replace Lavender with Hypo · 66% het' }));
+    expect(screen.getByText('On Noodle (1)')).toBeInTheDocument();
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([{ name: 'Hypo', level: 'het', percent: 66 }]);
+  });
+
+  it("keeps the user's own capitals on the gene being edited", async () => {
+    const { user, onSave } = setup({ genes: [hypo] });
+    await user.click(chip('Hypo'));
+    await user.type(nameField(), '{Control>}a{/Control}HYPO');
+    await user.click(screen.getByRole('button', { name: 'Change to HYPO' }));
+    await user.click(save());
+    expect(onSave).toHaveBeenCalledWith([{ name: 'HYPO', level: 'visual' }]);
+  });
+
+  it('never recases or changes a gene just because it was tapped', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    const { user, onSave, onClose } = setup({
+      genes: [{ name: 'lavender', level: 'het' }, { name: 'hypo', level: 'visual' }],
+    });
+    await user.click(chip('lavender · het'));
+    expect(screen.getByRole('button', { name: 'Change to lavender · het' })).toBeInTheDocument();
+    await user.click(chip('hypo'));
+    await user.click(cancel());
+    expect(confirm).not.toHaveBeenCalled();
+    await user.click(save());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not promise "het" while the percent is missing or wrong', async () => {
+    const { user } = setup();
+    await user.type(nameField(), 'Lavender');
+    await user.click(level('% het'));
+    await user.click(level('Other %'));
+    await user.click(screen.getByRole('button', { name: 'Add Lavender' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number from 1 to 99.');
+    await user.type(screen.getByRole('textbox', { name: 'Other percent' }), '0');
+    expect(screen.getByRole('button', { name: 'Add Lavender' })).toBeEnabled();
+    expect(screen.getByText('On Noodle (0)')).toBeInTheDocument();
+  });
+
+  it('keeps focus in the editor after a suggestion and after "Use"', async () => {
+    const { user } = setup();
+    await user.type(nameField(), 'Lav');
+    await user.click(screen.getByRole('button', { name: 'Lavender' }));
+    expect(level('Het')).toHaveFocus();
+    await user.clear(nameField());
+    await user.type(nameField(), 'Zorg');
+    await user.click(screen.getByRole('button', { name: 'Use "Zorg"' }));
+    expect(level('Het')).toHaveFocus();
+  });
+
+  it('moves focus to a neighbouring gene after ✕, or to the name field', async () => {
+    const { user } = setup({ genes: [hypo, lavender] });
+    await user.click(removeChip('Hypo'));
+    expect(chip('Lavender · 66% het')).toHaveFocus();
+    await user.click(removeChip('Lavender'));
+    expect(nameField()).toHaveFocus();
+  });
+
+  it('announces the count', () => {
+    setup();
+    expect(screen.getByText('On Noodle (0)')).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('marks the gene being edited and scrolls to the editor', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { user } = setup({ genes: [lavender, hypo] });
+      await user.click(chip('Hypo'));
+      expect(chip('Hypo')).toHaveAttribute('aria-current', 'true');
+      expect(chip('Lavender · 66% het')).not.toHaveAttribute('aria-current');
+      expect(scroll).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('cannot be closed while saving', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let finish!: () => void;
+    const onSave = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const { user, onClose, container } = setup({ onSave });
+    await user.type(nameField(), 'Zorg');
+    await user.click(save());
+    await user.click(cancel());
+    await user.keyboard('{Escape}');
+    await user.click(container.querySelector('.sheet-backdrop')!);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
