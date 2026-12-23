@@ -72,3 +72,11 @@ Run on the iPhone 17 after each deploy. Tick every line before telling the user 
 53. **Combine with a different pet (no shared copy):** on Android, delete the shared Noodle copy (**Leave** first if it is still shared), then make a new pet "Noods" with a feeding, a weight and a vet visit with a photo. iPhone → Share → **Make an invite code** → Android → **Join a shared pet** → **Find pet** → **Yes, it's my Noods** → **Combine with Dad's** → **Join**. Android now has one Noodle with both histories, still its own Noods pet photo and the vet visit photo. The iPhone gets no "Alex logged N things for Noodle" notification, and shows Android's entries with an **Alex** chip.
 
 Note for 50–53: entries one phone deleted while the pet wasn't shared can come back from the other phone in a combine.
+
+**Genetics, mom and dad (Plan 8).** Update both phones before running 57–58.
+
+54. **Add genes (iPhone):** Noodle → Edit → Genetics → **+ Add gene**. Type "lav" and tap the **Lavender** suggestion, choose **% het** → **66%**, then **Add Lavender · 66% het**. Type a made-up name and tap **Add**. Tap a gene, change its level and tap **Change to …**. Remove one with ✕. **Save**, then **Save pet**: the Genetics card under the calendar shows the chips and the legend. **Edit** on that card opens the same sheet.
+55. **Dad and mom:** Edit → **♂ Sire (dad)** and **♀ Dam (mom)**: for each, **Add photo** (Take Photo once, Photo Library once), a name, a morph and at least one gene → **Save pet**. The Parents card shows each parent's photo, name · morph and gene chips. In Edit, **Remove photo** on one and save: the species emoji shows instead.
+56. **Dark mode and empty:** Settings → Dark: both cards and the gene sheet are readable. A pet with no genes and no parents shows neither card.
+57. **Shared Noodle:** with Noodle shared, the genes and the parents' names and morphs show on the other phone; the parents' photos don't, and no notification is sent.
+58. **Backup:** **Export backup**, then **Import backup** with that file: the genes and the parents' photos are still there.
