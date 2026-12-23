@@ -9,8 +9,9 @@ import { BackupError, TABLE_NAMES, validateTables, type BackupTables, type Table
 export const BACKUP_APP = 'RepTender';
 
 /**
- * The backup file's format version. Dexie schema version 3 only added the share tables, which are never in a backup,
- * so files stay at version 2 (and a phone still on the previous app version can import them).
+ * The backup file's format version. Dexie schema version 3 only added the share tables, which are never in a backup;
+ * schema version 4 changed no tables either, and genes and parents' photos are optional fields the previous app version
+ * accepts, so files stay at version 2 (and a phone still on the previous app version can import them).
  */
 export const BACKUP_SCHEMA_VERSION = 2;
 

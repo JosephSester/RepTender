@@ -225,7 +225,7 @@ function GeneForm({ title, owner, genes, species, onSave, onClose }: Props) {
       <div className="gene-sheet">
         <div className="gene-head">
           <div className="topbar">
-            <button type="button" onClick={cancel}>Cancel</button>
+            <button type="button" onClick={cancel} disabled={saving}>Cancel</button>
             <b>{title}</b>
             <button type="button" onClick={save} disabled={saving}>Save</button>
           </div>

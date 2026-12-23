@@ -8,6 +8,8 @@ import { createPet, getPet, listActivePets } from '../../db/pets';
 import { savePhoto } from '../../db/photos';
 import { photoFromFile } from '../../lib/image';
 
+// The URL names the photo, so a test can tell which one the form shows.
+vi.mock('../../ui/usePhotoUrl', () => ({ usePhotoUrl: (id?: string) => id && `blob:${id}` }));
 vi.mock('../../lib/image', () => ({
   photoFromFile: vi.fn(async () => ({ blob: new Blob(['full']), thumbBlob: new Blob(['thumb']), width: 4, height: 3 })),
 }));
@@ -32,9 +34,6 @@ function renderForm(path: string) {
 
 beforeEach(async () => {
   await resetDb();
-  // jsdom cannot make URLs for blobs read back from fake-indexeddb.
-  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:photo');
-  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -196,10 +195,16 @@ async function petWithParentPhotos() {
   return { p, sirePhoto, damPhoto };
 }
 
-/** Waits until the picked photo is on the form: its row is saved and the button says so. */
+/** Picks a photo, waits until the form shows it, and returns its id. */
 async function pick(user: ReturnType<typeof userEvent.setup>, label: string, count: number) {
-  await user.upload(screen.getByLabelText(label), file());
+  const before = new Set(await photoIds());
+  const input = screen.getByLabelText(label);
+  await user.upload(input, file());
   await vi.waitFor(async () => expect(await db.photos.count()).toBe(count));
+  const id = (await photoIds()).find((x) => !before.has(x))!;
+  const shownIn = input.closest('[role="group"]') ?? input.closest('label')!;
+  await vi.waitFor(() => expect(shownIn.querySelector('img')).toHaveAttribute('src', `blob:${id}`));
+  return id;
 }
 
 describe('PetForm genetics and parents', () => {
@@ -318,6 +323,35 @@ describe('PetForm genetics and parents', () => {
     finish();
     await vi.waitFor(() => expect(add).toHaveBeenCalled());
     await vi.waitFor(async () => expect(await db.photos.count()).toBe(0));
+  });
+
+  it('keeps the picked parent photo when a save fails and is retried', async () => {
+    const { p, damPhoto } = await petWithParentPhotos();
+    renderForm(`/pets/${p.id}/edit`);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Apollo');
+    const picked = await pick(user, 'Choose sire photo', 3);
+    vi.spyOn(db.pets, 'update').mockRejectedValueOnce(new Error('disk full'));
+    await user.click(screen.getByRole('button', { name: 'Save pet' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(await db.photos.count()).toBe(3);
+    await user.click(screen.getByRole('button', { name: 'Save pet' }));
+    await screen.findByText(`profile ${p.id}`);
+    expect((await getPet(p.id))!.sire!.photoId).toBe(picked);
+    await vi.waitFor(async () => expect(await photoIds()).toEqual([picked, damPhoto].sort()));
+  });
+
+  it('removes only the picked photo on Archive', async () => {
+    const { p, sirePhoto, damPhoto } = await petWithParentPhotos();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderForm(`/pets/${p.id}/edit`);
+    const user = userEvent.setup();
+    await screen.findByDisplayValue('Apollo');
+    await pick(user, 'Choose sire photo', 3);
+    await user.click(screen.getByRole('button', { name: 'Archive pet' }));
+    await screen.findByText('home');
+    await vi.waitFor(async () => expect(await photoIds()).toEqual([sirePhoto, damPhoto].sort()));
+    expect((await getPet(p.id))!.sire!.photoId).toBe(sirePhoto);
   });
 
   it('keeps genes and photos through an edit that touches nothing', async () => {

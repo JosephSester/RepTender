@@ -11,6 +11,7 @@ import { savePhoto } from '../../db/photos';
 import { updateSettings } from '../../db/settings';
 import { pendingSignature } from '../../db/shares';
 import type { Pet } from '../../domain/types';
+import { MAX_ROW_BYTES } from '../../domain/shareRows';
 import { createShare } from '../../lib/shareApi';
 import { mockShareServer, type ShareServer } from '../../test/shareServer';
 import { batches, MAX_BATCH_BYTES, MAX_BATCH_CHANGES, stopOrLeave, syncAllShares, syncShare } from './syncEngine';
@@ -86,6 +87,18 @@ describe('sending', () => {
     expect(lastSync().changes).toEqual([{ table: 'notes', id: note.id, row: null }]);
     expect(server.row(shareId, 'notes', note.id)).toBeNull();
     expect(await db.syncBase.get(`${shareId}|notes|${note.id}`)).toMatchObject({ json: null });
+  });
+
+  it('never deletes the shared pet because its row cannot be sent, and still sends other deletes', async () => {
+    const note = await addNote({ petId: noodle.id, at: ts, text: 'Shed soon' });
+    const { shareId } = await shareAsOwner();
+    await syncShare(shareId);
+    await updatePet(noodle.id, { description: 'x'.repeat(MAX_ROW_BYTES) }); // too big for the server
+    await db.notes.delete(note.id);
+    expect(await pendingSignature()).not.toContain('|pets|');
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(lastSync().changes).toEqual([{ table: 'notes', id: note.id, row: null }]);
+    expect(server.row(shareId, 'pets', noodle.id)).toMatchObject({ name: 'Noodle' });
   });
 
   it('notifies about new entries only, one each up to 3, with this phone’s device when notifications are on', async () => {
@@ -398,6 +411,21 @@ describe('genes and an older app (Plan 8)', () => {
     expect(await syncShare(shareId)).toBe('synced');
     expect(syncs() - quiet).toBe(1);
     expect(lastSync().changes).toEqual([]);
+  });
+
+  it.each([
+    ['a dam without a genes key', { dam: { name: 'June' } }, { name: 'June', genes }],
+    ['no dam at all', { dam: undefined }, { genes }],
+  ])('keeps the dam’s genes and sends them back when the older phone’s row has %s', async (_case, patch, kept) => {
+    const { shareId, olderPhone } = await sharedWithOlderPhone();
+    olderPhone(patch);
+    const before = syncs();
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(syncs() - before).toBe(2);
+    expect((await db.pets.get(noodle.id))!.dam).toEqual(kept);
+    expect(lastSync().changes).toEqual([{ table: 'pets', id: noodle.id, row: expect.objectContaining({ dam: kept }) }]);
+    expect(server.row(shareId, 'pets', noodle.id)).toMatchObject({ dam: kept });
+    expect(await pendingSignature()).toBe('');
   });
 
   it('leaves the pet waiting when the extra request fails, with the first part applied', async () => {

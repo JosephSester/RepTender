@@ -84,7 +84,11 @@ export async function readBases(shareId: string): Promise<Map<string, SyncBase>>
   return new Map(rows.map((b) => [b.key.slice(prefix.length), b]));
 }
 
-/** What changed on this phone since the last agreed state (spec §2.4 step 2): new and changed rows, then deleted ones. */
+/**
+ * What changed on this phone since the last agreed state (spec §2.4 step 2): new and changed rows, then deleted ones.
+ * Never a delete of the pet: a shared pet is only removed by leaving or stopping, so a pet row that can't be shared
+ * (invalid, or too big) is simply not sent.
+ */
 export function localChanges(local: Map<string, LocalRow>, bases: Map<string, SyncBase>): Change[] {
   const out: Change[] = [];
   for (const [key, r] of local) {
@@ -94,7 +98,7 @@ export function localChanges(local: Map<string, LocalRow>, bases: Map<string, Sy
     if (base.json === null || local.has(key)) continue;
     const at = key.indexOf('|');
     const table = key.slice(0, at);
-    if (isSharedTable(table)) out.push({ table, id: key.slice(at + 1), row: null });
+    if (isSharedTable(table) && table !== 'pets') out.push({ table, id: key.slice(at + 1), row: null });
   }
   return out;
 }

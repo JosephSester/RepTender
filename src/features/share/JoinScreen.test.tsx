@@ -124,7 +124,7 @@ describe('joining in place of a pet already on this phone', () => {
     expect(within(group).getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual(["Combine with Dad's", "Use Dad's only"]);
     expect(screen.getByRole('radio', { name: "Combine with Dad's" })).toBeChecked();
     expect(screen.getByRole('note')).toHaveTextContent(
-      "Your entries and Dad's are kept together. Dad's pet details are used (name, feeding schedule, habitat targets). Your pet photo stays. Entries you both logged on the same day are kept once.",
+      "Your entries and Dad's are kept together. Dad's pet details are used (name, feeding schedule, habitat targets). Your photos of the pet and its parents stay. Entries you both logged on the same day are kept once. Genes are kept from yours where Dad has none.",
     );
     expect(screen.queryByRole('button', { name: 'Export backup' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Join' }));
@@ -144,7 +144,7 @@ describe('joining in place of a pet already on this phone', () => {
     const user = await findPet(dad.code);
     await user.click(await screen.findByRole('radio', { name: "Yes, it's my Noods" }));
     await user.click(screen.getByRole('radio', { name: "Use Dad's only" }));
-    expect(screen.getByRole('note')).toHaveTextContent("Your Noods's records on this phone will be replaced by Dad's. Your pet photo stays.");
+    expect(screen.getByRole('note')).toHaveTextContent("Your Noods's records on this phone will be replaced by Dad's. Your photos of the pet and its parents stay.");
     expect(screen.getByRole('button', { name: 'Export backup' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Join' }));
     expect(await screen.findByRole('heading', { name: 'Noodle' })).toBeInTheDocument();

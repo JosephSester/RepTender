@@ -177,7 +177,7 @@ export default function JoinScreen() {
                   {mode === 'combine' && (
                     <div role="note" className="choice-note">
                       <p className="muted setting-note">
-                        {`Your entries and ${pending.ownerName}'s are kept together. ${pending.ownerName}'s pet details are used (name, feeding schedule, habitat targets). Your pet photo stays. Entries you both logged on the same day are kept once.`}
+                        {`Your entries and ${pending.ownerName}'s are kept together. ${pending.ownerName}'s pet details are used (name, feeding schedule, habitat targets). Your photos of the pet and its parents stay. Entries you both logged on the same day are kept once. Genes are kept from yours where ${pending.ownerName} has none.`}
                       </p>
                     </div>
                   )}
@@ -188,7 +188,7 @@ export default function JoinScreen() {
                   {mode === 'replace' && (
                     <div role="note" className="choice-note">
                       <p style={{ marginTop: 0 }}>
-                        {`Your ${replacing.name}'s records on this phone will be replaced by ${pending.ownerName}'s. Your pet photo stays.`}
+                        {`Your ${replacing.name}'s records on this phone will be replaced by ${pending.ownerName}'s. Your photos of the pet and its parents stay.`}
                       </p>
                       <p className="muted setting-note">Make a backup first if you want to keep a copy.</p>
                       <ExportBackupButton />

@@ -33,7 +33,7 @@ export async function loadSampleData(now: Date = new Date()): Promise<void> {
   };
 
   const noodle = await createPet({
-    name: 'Noodle', species: 'Corn Snake', morph: 'Amel', sex: 'female', origin: 'captive_bred',
+    name: 'Noodle', species: 'Corn Snake', morph: 'Normal', sex: 'female', origin: 'captive_bred',
     birthDate: dateKey(subMonths(now, 8)), feedingIntervalDays: 5, usualFoodItem: 'Pinky mouse',
     genes: [
       ...het('Sunkissed', 'Caramel', 'Anerythristic', 'Hypo', 'Amelanistic', 'Ultra'),
