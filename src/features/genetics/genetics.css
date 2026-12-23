@@ -1,0 +1,93 @@
+/* ---------- gene chips ---------- */
+.gene-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.gene {
+  border: 1.5px solid transparent;
+  border-radius: 99px;
+  padding: 4px 10px;
+  font-weight: 700;
+  font-size: 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* Before the level classes, so the dashed border of "might carry" wins. */
+.gene-swatch {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+}
+.gene-visual { background: var(--moss); color: var(--on-moss); }
+.gene-het { background: var(--het-bg); color: var(--het-text); }
+.gene-possible { background: var(--card); color: var(--het-text); border: 1.5px dashed var(--amber); }
+.gene-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--text);
+}
+.gene-legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- gene editor ---------- */
+.gene-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+.gene-head .topbar { gap: 8px; }
+.gene-head .topbar b { min-width: 0; text-align: center; }
+/* --moss on the sheet's background is just under 4.5:1. */
+.gene-head .topbar button { color: var(--ok-text); min-height: 40px; }
+.gene-sheet .label,
+.gene-hint { color: var(--text); }
+.gene-hint { font-size: 13px; margin: 0 0 8px; }
+.gene-name {
+  display: block;
+  width: 100%;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 10px 12px;
+  font-size: 16px;
+}
+.gene-suggestions { margin-top: 8px; }
+.gene-levels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.gene-percents {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0;
+}
+.gene-percents .chip { flex: 1; }
+.gene-sheet .gene-add {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.gene-editable {
+  display: inline-flex;
+  align-items: stretch;
+  padding: 0;
+}
+.gene-editable button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+  min-height: 40px;
+  min-width: 40px;
+  padding: 4px 12px;
+  overflow-wrap: anywhere;
+}
+.gene-editable button + button { padding: 4px 10px 4px 4px; }

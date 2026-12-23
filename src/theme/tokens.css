@@ -30,6 +30,8 @@
   --banner-btn-text: #9a4a12;
   --on-late-fill: #ffffff;
   --planned-text: #a9541c;
+  --het-bg: #f6dfb8;
+  --het-text: #7a4b0e;
 }
 
 :root[data-theme='dark'] {
@@ -61,4 +63,6 @@
   --banner-btn-text: #9a4a12;
   --on-late-fill: #171511;
   --planned-text: #f2b66b;
+  --het-bg: #3b2c18;
+  --het-text: #f2b66b;
 }
