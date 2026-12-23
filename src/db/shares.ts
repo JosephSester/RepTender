@@ -144,17 +144,19 @@ async function belongsTo(table: SharedTable, row: Row, petId: string): Promise<b
 /**
  * Applies records from the server in one transaction (spec §2.4 step 5). With a `snapshot` (row key → shared JSON as
  * read at the start of the round), a row that changed on this phone since then is skipped: it is sent next round.
- * Invalid rows, rows of other pets and deletes of the pet itself are skipped. Returns false when the share is gone.
+ * Invalid rows, rows of other pets and deletes of the pet itself are skipped. Returns false when the share is gone;
+ * `keptGenes` says this phone's pet now has genes the share doesn't (keepLocalGenes), which should be sent at once.
  */
 export async function applyRecords(
   shareId: string,
   records: IncomingRecord[],
   snapshot: Map<string, string> | null,
   after: { lastSeq: number; members: ShareMember[] },
-): Promise<boolean> {
+): Promise<false | { keptGenes: boolean }> {
   return db.transaction('rw', shareTables(), async () => {
     const share = await db.shares.get(shareId);
     if (!share || !isActive(share)) return false;
+    let keptGenes = false;
     // Parents first (the pet, then care tasks): a completion is accepted only once its task is here, and the server
     // answers by seq, so an edited task can come after its completions. Array sort is stable.
     const rank = (table: string) => (table === 'pets' ? 0 : table === 'careTasks' ? 1 : 2);
@@ -181,14 +183,16 @@ export async function applyRecords(
       const row = validRow(table, withLocalFields(table, rec.row, local));
       if (!row || row.id !== rec.id || !(await belongsTo(table, row, share.petId))) continue;
       await store.put(row);
-      // The base is what the share has. When this phone kept genes the sender didn't know (keepLocalGenes), the row differs from it and is sent next round.
-      const agreed = validRow(table, withLocalFields(table, rec.row, undefined)) ?? row;
-      await db.syncBase.put({ ...base, json: sharedJson(table, agreed) });
+      // The base is what the share has. When this phone kept genes the sender didn't know (keepLocalGenes), the row differs from it and is sent.
+      // (Valid whenever `row` is: without this phone's fields it only has fewer optional ones.)
+      const agreed = sharedJson(table, validRow(table, withLocalFields(table, rec.row, undefined))!);
+      if (table === 'pets' && sharedJson(table, row) !== agreed) keptGenes = true;
+      await db.syncBase.put({ ...base, json: agreed });
     }
     const names = { ...share.names };
     for (const m of after.members) names[m.id] = m.name;
     await db.shares.update(shareId, { lastSeq: after.lastSeq, members: after.members, names, syncedAt: nowIso(), error: undefined });
-    return true;
+    return { keptGenes };
   });
 }
 

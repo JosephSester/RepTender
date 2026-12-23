@@ -279,6 +279,7 @@ describe('joining in place of your own pet: genes and parents’ photos (Plan 8)
     const pending = await findSharedPet(invite.code, 'Alex');
     await completeJoin(pending, alex.noods.id, 'combine');
     expect(await db.pets.get(noodle.id)).toMatchObject({ genes: theirs, sire: { genes: theirs, photoId: alex.sire } });
+    expect(await pendingSignature()).toBe('');
   });
 
   it.each([theirs, undefined])('replace uses the sharer’s genes (%o)', async (genes) => {
@@ -292,6 +293,7 @@ describe('joining in place of your own pet: genes and parents’ photos (Plan 8)
     const pet = (await db.pets.get(noodle.id))!;
     expect(pet.genes).toEqual(genes);
     expect(pet.sire).toEqual({ photoId: alex.sire });
+    expect(await pendingSignature()).toBe('');
   });
 
   it.each(['replace', 'combine'] as const)('rejoin (same pet id), %s, keeps this phone’s parents’ photos', async (mode) => {

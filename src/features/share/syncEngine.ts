@@ -81,6 +81,26 @@ export async function leaveOnServer(share: Pick<Share, 'id' | 'token' | 'role'>)
 
 const errorText = (err: unknown) => (err instanceof ShareApiError ? err.message : 'Something went wrong. Please try again.');
 
+/**
+ * The one extra request of a round that kept genes the share doesn't have: sends the pet now, because a later round sends
+ * before it reads and would put this copy over anything an older phone saved meanwhile. Only the pet is sent and applied,
+ * and lastSeq stays, so new entries keep their notification and everything else is read next round.
+ */
+async function resendPet(shareId: string): Promise<void> {
+  const share = await db.shares.get(shareId);
+  if (!share || share.stoppedAt) return;
+  const { local, bases, pushDeviceId } = await db.transaction('r', [...shareTables(), db.settings], async () => ({
+    local: await readSharedRows(share.petId),
+    bases: await readBases(share.id),
+    pushDeviceId: await pushDeviceForShares(),
+  }));
+  const changes = localChanges(local, bases).filter((c) => c.table === 'pets' && c.row !== null);
+  if (changes.length === 0) return;
+  const pulled = await pull(share.id, share.token, { since: share.lastSeq, changes, pushDeviceId });
+  const snapshot = new Map([...local].map(([key, r]) => [key, r.json]));
+  await applyRecords(share.id, pulled.records.filter((r) => r.table === 'pets'), snapshot, { lastSeq: share.lastSeq, members: pulled.members });
+}
+
 /** One sync round for a share (spec §2.4). Never rejects. */
 async function round(shareId: string): Promise<RoundResult> {
   try {
@@ -130,18 +150,33 @@ async function round(shareId: string): Promise<RoundResult> {
     // Step 5: apply, skipping rows that changed here meanwhile.
     const snapshot = new Map([...snap.local].map(([key, r]) => [key, r.json]));
     const applied = await applyRecords(share.id, pulled.records, snapshot, { lastSeq: pulled.seq, members: pulled.members });
-    return applied ? 'synced' : 'gone';
-  } catch (err) {
-    if (isShareGone(err)) {
-      const share = await db.shares.get(shareId);
-      if (!share) return 'gone';
-      const owner = share.members.find((m) => m.role === 'owner');
-      await markStopped(shareId, owner && owner.id !== share.memberId ? owner.name : undefined);
-      return 'stopped';
+    if (!applied) return 'gone';
+    if (applied.keptGenes) {
+      try {
+        await resendPet(share.id);
+      } catch (err) {
+        // The round itself is applied; a failed resend leaves the pet pending (and shows why).
+        const result = await syncFailed(share.id, err);
+        if (result !== 'failed') return result;
+      }
     }
-    await recordSyncError(shareId, errorText(err)).catch(() => {});
-    return 'failed';
+    return 'synced';
+  } catch (err) {
+    return syncFailed(shareId, err);
   }
+}
+
+/** Notes why a sync request failed: the share was stopped, or the error to show. */
+async function syncFailed(shareId: string, err: unknown): Promise<RoundResult> {
+  if (isShareGone(err)) {
+    const share = await db.shares.get(shareId);
+    if (!share) return 'gone';
+    const owner = share.members.find((m) => m.role === 'owner');
+    await markStopped(shareId, owner && owner.id !== share.memberId ? owner.name : undefined);
+    return 'stopped';
+  }
+  await recordSyncError(shareId, errorText(err)).catch(() => {});
+  return 'failed';
 }
 
 /** One round for one share, after any share work already running. */

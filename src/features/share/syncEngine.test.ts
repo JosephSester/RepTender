@@ -360,25 +360,98 @@ describe('stopping and failures', () => {
 });
 
 describe('genes and an older app (Plan 8)', () => {
-  it('a pet sent back without genes keeps them here, and they are sent once, quietly', async () => {
-    const genes = [{ name: 'Hypo', level: 'visual' as const }];
+  const genes = [{ name: 'Hypo', level: 'visual' as const }];
+
+  /** Noodle with genes, shared and sent; `olderPhone` then saves the pet the way an app without genes does. */
+  async function sharedWithOlderPhone() {
     await updatePet(noodle.id, { genes, dam: { name: 'June', genes } });
     const { shareId } = await shareAsOwner();
     const alex = server.addMember(shareId, 'Alex', 'member', DEVICE);
     await syncShare(shareId);
+    const olderPhone = (patch: object) => {
+      const { genes: _genes, ...old } = server.row(shareId, 'pets', noodle.id) as Record<string, unknown>;
+      server.remoteSync(shareId, alex.memberId, [{ table: 'pets', id: noodle.id, row: { ...old, ...patch } }]);
+    };
+    return { shareId, olderPhone };
+  }
 
-    const { genes: _genes, ...old } = server.row(shareId, 'pets', noodle.id) as Record<string, unknown>;
-    server.remoteSync(shareId, alex.memberId, [{ table: 'pets', id: noodle.id, row: { ...old, name: 'Noods' } }]);
-    expect(await syncShare(shareId)).toBe('synced');
-    expect(await db.pets.get(noodle.id)).toMatchObject({ name: 'Noods', genes });
-    expect(await pendingSignature()).not.toBe('');
+  const syncs = () => server.routeCalls('sync').length;
 
+  it('sends kept genes back in the same sync, so a later edit on the older phone isn’t overwritten', async () => {
+    const { shareId, olderPhone } = await sharedWithOlderPhone();
+    olderPhone({});
+    const before = syncs();
     expect(await syncShare(shareId)).toBe('synced');
-    expect(lastSync().changes).toEqual([{ table: 'pets', id: noodle.id, row: expect.objectContaining({ name: 'Noods', genes }) }]);
+    expect(syncs() - before).toBe(2); // one extra request
+    expect(server.row(shareId, 'pets', noodle.id)).toMatchObject({ genes });
+    expect(lastSync().changes).toEqual([{ table: 'pets', id: noodle.id, row: expect.objectContaining({ genes }) }]);
     expect(lastSync()).not.toHaveProperty('notices');
     expect(await pendingSignature()).toBe('');
 
+    olderPhone({ name: 'Noods' });
     expect(await syncShare(shareId)).toBe('synced');
+    expect(await db.pets.get(noodle.id)).toMatchObject({ name: 'Noods', genes, dam: { name: 'June', genes } });
+    expect(server.row(shareId, 'pets', noodle.id)).toMatchObject({ name: 'Noods', genes });
+    expect(await pendingSignature()).toBe('');
+
+    const quiet = syncs();
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(syncs() - quiet).toBe(1);
     expect(lastSync().changes).toEqual([]);
+  });
+
+  it('leaves the pet waiting when the extra request fails, with the first part applied', async () => {
+    const { shareId, olderPhone } = await sharedWithOlderPhone();
+    olderPhone({ name: 'Noods' });
+    server.hooks.beforeSyncAnswer = async () => {
+      server.hooks.beforeSyncAnswer = undefined;
+      server.fail.sync = 0; // the next request has no network
+    };
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(await db.pets.get(noodle.id)).toMatchObject({ name: 'Noods', genes });
+    expect(await db.shares.get(shareId)).toMatchObject({ lastSeq: server.shares.get(shareId)!.seq, error: expect.any(String) });
+    expect(await pendingSignature()).not.toBe('');
+
+    server.fail.sync = undefined;
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(server.row(shareId, 'pets', noodle.id)).toMatchObject({ name: 'Noods', genes });
+    expect(await pendingSignature()).toBe('');
+  });
+
+  it('the extra request leaves a new entry for the next sync, which notifies', async () => {
+    const { shareId, olderPhone } = await sharedWithOlderPhone();
+    olderPhone({});
+    server.hooks.beforeSyncAnswer = async () => {
+      server.hooks.beforeSyncAnswer = undefined;
+      await logPoop({ petId: noodle.id, at: ts, kind: 'normal' });
+    };
+    await syncShare(shareId);
+    expect(lastSync().changes.map((c) => c.table)).toEqual(['pets']);
+    await syncShare(shareId);
+    expect(lastSync().changes.map((c) => c.table)).toEqual(['poops']);
+    expect(lastSync().notices).toHaveLength(1);
+  });
+});
+
+describe('reading a share again from the start (Plan 8 upgrade)', () => {
+  it('keeps and sends an unsent edit and an unsent delete, without notices', async () => {
+    const edited = await addNote({ petId: noodle.id, at: ts, text: 'Shed soon' });
+    const doomed = await addNote({ petId: noodle.id, at: ts, text: 'Oops' });
+    const { shareId } = await shareAsOwner();
+    server.addMember(shareId, 'Alex', 'member', DEVICE);
+    await syncShare(shareId);
+    await updateNote(edited.id, { text: 'Shed done' });
+    await db.notes.delete(doomed.id);
+    await db.shares.update(shareId, { lastSeq: 0 });
+
+    expect(await syncShare(shareId)).toBe('synced');
+    expect(lastSync().since).toBe(0);
+    expect(lastSync().changes).toEqual([
+      { table: 'notes', id: edited.id, row: expect.objectContaining({ text: 'Shed done' }) },
+      { table: 'notes', id: doomed.id, row: null },
+    ]);
+    expect(lastSync()).not.toHaveProperty('notices');
+    expect((await db.notes.toArray()).map((n) => n.text)).toEqual(['Shed done']);
+    expect(await pendingSignature()).toBe('');
   });
 });

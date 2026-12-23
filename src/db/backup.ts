@@ -115,7 +115,7 @@ export async function buildBackup(now: Date = new Date()): Promise<BackupResult>
   }
   const readable = tables.photos.filter((p) => encoded.has(p.id));
   const skippedPhotos = tables.photos.length - readable.length;
-  // Re-prune so pet.photoId / vetVisit.photoIds pointing at a skipped photo don't make the file fail its own import.
+  // Re-prune so pet.photoId / a parent's photoId / vetVisit.photoIds pointing at a skipped photo don't make the file fail its own import.
   const kept = skippedPhotos > 0 ? pruneOrphans({ ...tables, photos: readable }) : tables;
   const photos = readable.map((p) => encoded.get(p.id)!);
   return {
